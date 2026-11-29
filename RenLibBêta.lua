@@ -34,8 +34,33 @@ do
 end
 
 local SESSION_KEY = "__RenLibSession"
-if type(Env[SESSION_KEY]) == "table" and type(Env[SESSION_KEY].Unload) == "function" then
-    pcall(Env[SESSION_KEY].Unload, Env[SESSION_KEY])
+local SESSIONS_KEY = "__RenLibSessions"
+
+-- Several RenCore scripts can run side by side (Settings > Interface > Scripts). The choice is
+-- read before anything is built so "one at a time" users keep the old behaviour: a new script
+-- replaces the previous one.
+local function StoredMultipleScripts()
+    local ok, raw = pcall(function()
+        if type(isfile) == "function" and type(readfile) == "function" and isfile("RenLib/settings.json") then
+            return readfile("RenLib/settings.json")
+        end
+        return nil
+    end)
+    return not (ok and type(raw) == "string" and raw:find('"MultipleScripts"%s*:%s*false') ~= nil)
+end
+
+do
+    local live = {}
+    for _, lib in ipairs(type(Env[SESSIONS_KEY]) == "table" and Env[SESSIONS_KEY] or {}) do
+        if type(lib) == "table" and not lib.Unloaded then live[#live + 1] = lib end
+    end
+    Env[SESSIONS_KEY] = live
+    if not StoredMultipleScripts() then
+        for _, lib in ipairs(table.clone(live)) do pcall(lib.Unload, lib) end
+        if type(Env[SESSION_KEY]) == "table" and type(Env[SESSION_KEY].Unload) == "function" then
+            pcall(Env[SESSION_KEY].Unload, Env[SESSION_KEY])
+        end
+    end
 end
 
 local function capture(...)
@@ -63,7 +88,7 @@ local IdentifyExecutor = capture(identifyexecutor, getexecutorname)
 
 --// LIBRARY ROOT --------------------------------------------------------------
 local Library = {
-    Version = "9.1.0",
+    Version = "9.2.0",
     Codename = "Seraph",
     Name = "RenLib",
     Flags = {},
@@ -86,8 +111,12 @@ local Library = {
     NotifySide = "Right",
     PendingAutoload = {},
     OnUnloadCallbacks = {},
+    MultipleScripts = true,
+    MultipleScriptsAsked = false,
 }
 Env[SESSION_KEY] = Library
+table.insert(Env[SESSIONS_KEY], Library)
+Library.StackIndex = #Env[SESSIONS_KEY] - 1
 
 Library.IsTouch = UserInputService.TouchEnabled
 Library.TouchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
@@ -1702,6 +1731,8 @@ function Library:SaveSettings()
             Watermark = self.WatermarkVisible,
             NotifySide = self.NotifySide,
             Pins = pins,
+            MultipleScripts = self.MultipleScripts,
+            MultipleScriptsAsked = self.MultipleScriptsAsked or nil,
         }
         local json = JSONEncode(data)
         if json then Storage:Write(SettingsPath(), json) end
@@ -1729,6 +1760,8 @@ function Library:LoadSettings()
     if type(data.AutoScale) == "boolean" then self.AutoScale = data.AutoScale end
     if type(data.ReducedMotion) == "boolean" then self.ReducedMotion = data.ReducedMotion end
     if type(data.ToggleKey) == "string" then self.ToggleKey = NormalizeKey(data.ToggleKey) end
+    if type(data.MultipleScripts) == "boolean" then self.MultipleScripts = data.MultipleScripts end
+    if data.MultipleScriptsAsked == true then self.MultipleScriptsAsked = true end
     if type(data.Pins) == "table" then Keybinds.Pins = data.Pins end
     if type(data.HUDPosition) == "table" and #data.HUDPosition == 4 then
         local p = data.HUDPosition
@@ -1984,6 +2017,56 @@ local function IconButton(parent, icon, size, z, danger)
     return b, img
 end
 
+-- Multiple scripts at once: applies to every open RenLib copy and to the next scripts opened.
+function Library:SetMultipleScripts(enabled)
+    enabled = enabled ~= false
+    for _, lib in ipairs(Env[SESSIONS_KEY] or {}) do
+        if type(lib) == "table" and not lib.Unloaded then
+            lib.MultipleScripts, lib.MultipleScriptsAsked = enabled, true
+        end
+    end
+    self.MultipleScripts, self.MultipleScriptsAsked = enabled, true
+    self:SaveSettings()
+    return enabled
+end
+
+function Library:GetOpenScripts()
+    local list = {}
+    for _, lib in ipairs(Env[SESSIONS_KEY] or {}) do
+        if type(lib) == "table" and not lib.Unloaded then list[#list + 1] = lib end
+    end
+    return list
+end
+
+function Library:UnloadOtherScripts()
+    local count = 0
+    for _, lib in ipairs(self:GetOpenScripts()) do
+        if lib ~= self then pcall(lib.Unload, lib) count = count + 1 end
+    end
+    return count
+end
+
+-- Asked once per player; waits until no other dialog is open so it never hides a script's own prompt.
+function Window:_askMultipleScripts()
+    if Library.MultipleScriptsAsked or Env.__RenLibAskingMultiple then return end
+    Env.__RenLibAskingMultiple = true
+    task.delay(2, function()
+        local started = os.clock()
+        while self.ActiveDialog and not self.ActiveDialog.Closed and os.clock() - started < 90 do task.wait(0.5) end
+        if Library.Unloaded or Library.MultipleScriptsAsked then Env.__RenLibAskingMultiple = nil return end
+        self:Dialog({
+            Title = "Open several scripts at once?",
+            Content = "Do you want to be able to open as many RenCore scripts as you like at the same time? "
+                .. "You can change this any time in Settings > Interface.",
+            Actions = {
+                {Name = "One at a time", Callback = function() Library:SetMultipleScripts(false) end},
+                {Name = "Yes", Primary = true, Callback = function() Library:SetMultipleScripts(true) end},
+            },
+            OnClose = function() Env.__RenLibAskingMultiple = nil end,
+        })
+    end)
+end
+
 function Library:CreateWindow(options)
     options = options or {}
     if options.ConfigFolder then self.ConfigFolder = CleanName(options.ConfigFolder) or self.ConfigFolder end
@@ -2025,6 +2108,7 @@ function Library:CreateWindow(options)
         win:_layout()
         if not win.ActiveTab and win.Tabs[1] then win:SelectTab(win.Tabs[1]) end
     end)
+    if options.AskMultipleScripts ~= false then win:_askMultipleScripts() end
     return win
 end
 
@@ -2043,8 +2127,10 @@ function Window:_build()
     h = math.min(h, vp.Y / s - 20)
     self.Size = Vector2.new(w, h)
 
+    -- Each extra script opens slightly offset so windows never sit exactly on top of each other.
+    local stack = math.min(Library.StackIndex or 0, 6) * 28
     local host = New("Frame", {
-        Name = "RenLibWindow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Name = "RenLibWindow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, stack, 0.5, stack),
         Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1, ZIndex = 10, Parent = ScreenGui,
     })
     self.Host = host
@@ -5593,6 +5679,20 @@ function Window:_createSettingsTab()
     keys:CreateToggle({Name = "Keybind list on screen", Description = "Small overlay with every bound key and its state", Default = Keybinds.HUDVisible,
         Callback = function(v) Keybinds:SetHUDVisible(v) end})
 
+    local scripts = section("Interface", {Name = "Scripts", Side = "Left", Icon = Library.Icons.Layers})
+    local multiple = scripts:CreateToggle({Name = "Multiple scripts at once", Default = Library.MultipleScripts ~= false,
+        Description = "On: opening a RenCore script keeps the others running. Off: a new script replaces the old one",
+        Callback = function(v) Library:SetMultipleScripts(v) end})
+    scripts:CreateButton({Name = "Close other scripts", Description = "Unloads every other open RenCore script",
+        Callback = function()
+            local count = Library:UnloadOtherScripts()
+            Library:Notify({Title = "Scripts", Content = count == 0 and "No other script is open" or (count .. " script(s) closed"), Duration = 3})
+        end})
+    task.spawn(function()
+        while not Library.Unloaded and not Library.MultipleScriptsAsked do task.wait(1) end
+        if not Library.Unloaded and multiple:Get() ~= Library.MultipleScripts then multiple:Set(Library.MultipleScripts, true) end
+    end)
+
     local overlays = section("Interface", {Name = "Overlays", Side = "Right", Icon = Library.Icons.Layers})
     overlays:CreateToggle({Name = "Watermark", Description = "FPS, ping and clock in a draggable pill", Default = Library.WatermarkVisible == true,
         Callback = function(v) Library:SetWatermarkVisible(v) end})
@@ -5813,6 +5913,10 @@ function Library:Unload()
     FontRegistry = {}
     ScaleRegistry = {}
     if Env[SESSION_KEY] == self then Env[SESSION_KEY] = nil end
+    local sessions = Env[SESSIONS_KEY]
+    if type(sessions) == "table" then
+        for i = #sessions, 1, -1 do if sessions[i] == self then table.remove(sessions, i) end end
+    end
 end
 Library.Destroy = Library.Unload
 

@@ -1,51 +1,34 @@
-local scriptChoice = 1
--- Keep URLs ASCII-only so editors and copy/paste paths cannot corrupt accents.
-local UpString = "https://raw.githubusercontent.com/xsakyx/RobloxUILib/refs/heads/main/Loaders/FirstStepB%C3%AAta"
-local DownString = "https://raw.githubusercontent.com/xsakyx/RobloxUILib/refs/heads/main/Loaders/DownTimeTaker"
-local TempUpString = "https://raw.githubusercontent.com/xsakyx/RobloxUILib/refs/heads/main/Loaders/TempFirstStep/TempFirstStebBeta"
-local function loadScript(url, scriptName)
-    local success, result = pcall(function()
-        return game:HttpGet(url)
-    end)
-    if not success then
-        warn("Failed to load " .. scriptName .. ": " .. tostring(result))
-        return
+-- RenCore loader (Loaders/RenCoreLoader)
+-- Picks what players get when they launch RenCore (also used by RenLib's "Reload RenCore"):
+--   "Hub"          -> FirstStepBeta: loads the RenCore hub
+--   "Maintenance"  -> DownTimeTaker: maintenance screen with a "Check again" button
+local MODE = "Hub"
+
+-- ASCII-only URLs so editors and copy/paste cannot corrupt the accent in FirstStepBêta.
+local URLS = {
+    Hub = "https://raw.githubusercontent.com/xsakyx/RobloxUILib/refs/heads/main/Loaders/FirstStepB%C3%AAta",
+    Maintenance = "https://raw.githubusercontent.com/xsakyx/RobloxUILib/refs/heads/main/Loaders/DownTimeTaker",
+}
+
+local function run(url, name)
+    local ok, source = pcall(game.HttpGet, game, url)
+    if not ok or type(source) ~= "string" or source == "" or source:sub(1, 3) == "404" then
+        warn("[RenCore] " .. name .. " download failed: " .. tostring(source))
+        return false
     end
-    if type(result) ~= "string" or result == "" then
-        warn("Invalid HTTP response for " .. scriptName)
-        return
+    if source:sub(1, 3) == "\239\187\191" then source = source:sub(4) end
+    local compiled, chunk, err = pcall(loadstring, source, "@RenCore/" .. name)
+    if not compiled or type(chunk) ~= "function" then
+        warn("[RenCore] " .. name .. " failed to compile: " .. tostring(compiled and err or chunk))
+        return false
     end
-    -- A UTF-8 BOM can make otherwise valid source fail on stricter compilers.
-    if result:sub(1, 3) == "\239\187\191" then
-        result = result:sub(4)
-    end
-    if type(loadstring) ~= "function" then
-        warn("Unsupported environment for " .. scriptName .. ": loadstring is unavailable")
-        return
-    end
-    -- Some hosts throw while compiling; others return nil plus an error string.
-    local compileCallOk, fn, compileErr = pcall(loadstring, result)
-    if not compileCallOk then
-        warn("Compiler call failed for " .. scriptName .. ": " .. tostring(fn))
-        return
-    end
-    if type(fn) ~= "function" then
-        warn("Compile failed for " .. scriptName .. ": " .. tostring(compileErr))
-        return
-    end
-    local ran, execErr = pcall(fn)
-    if not ran then
-        warn("Execution failed for " .. scriptName .. ": " .. tostring(execErr))
-    else
-        print("Loaded " .. scriptName .. ".")
-    end
+    local ran, runError = pcall(chunk)
+    if not ran then warn("[RenCore] " .. name .. " failed: " .. tostring(runError)) end
+    return ran
 end
-if scriptChoice == 1 then
-    loadScript(UpString, "Main Script")
-elseif scriptChoice == 2 then
-    loadScript(DownString, "Downtime Script")
-elseif scriptChoice == 3 then
-    loadScript(TempUpString, "Temp Script")
-else
-    warn("Invalid choice! Please set scriptChoice to 1, 2, or 3")
+
+if not URLS[MODE] then
+    warn('[RenCore] MODE must be "Hub" or "Maintenance"')
+elseif not run(URLS[MODE], MODE) and MODE == "Hub" then
+    run(URLS.Maintenance, "Maintenance")
 end

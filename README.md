@@ -1,4 +1,4 @@
-# RenLib V9.1 "Seraph"
+# RenLib V9.2 "Seraph"
 
 RenLib is the single-file UI library behind the RenCore script hub. It runs on desktop, tablet and phone. It has 14 themes, a frosted glass mode, native Home and Settings tabs, a keybind manager, configs, notifications and data controls. Everything is in one file you load with `loadstring`.
 
@@ -206,6 +206,12 @@ Running the loadstring again unloads the previous session first, so re-executing
 
 ---
 
+## V9.2 changes
+
+- **Multiple scripts at once.** Opening a RenCore script no longer closes the others. The first time a window opens, RenLib asks the player whether they want this (default: yes). They can change it any time in **Settings > Interface > Scripts**, which also has **Close other scripts**. Each extra window opens slightly offset.
+- New API: `RenLib:SetMultipleScripts(bool)`, `RenLib:GetOpenScripts()`, `RenLib:UnloadOtherScripts()`. Pass `AskMultipleScripts = false` to `CreateWindow` to skip the question in a given window.
+- **Loaders cleaned up.** `RenCoreLoader` switches between `"Hub"` (FirstStepBêta, no key system, opens the RenCore hub) and `"Maintenance"` (a redesigned DownTimeTaker with live info and a **Check again** button). `TempFirstStep` was removed.
+
 ## V9.1 changes
 
 - **Native Home tab** with live session stats, Reload RenCore, rejoin, copy server ID, server details and tips.
@@ -224,14 +230,13 @@ Running the loadstring again unloads the previous session first, so re-executing
 
 | Path | |
 |---|---|
-| `RenLibBêta.lua` | The library (V9.1) |
+| `RenLib.lua`, `RenLibBêta.lua` | The library (V9.2), identical copies |
 | `Showcase.lua` | Demo of every control |
-| `Loaders/RenCoreLoader` | RenCore selector that Reload RenCore launches |
+| `Loaders/RenCoreLoader` | Chooses the hub (`FirstStepBêta`) or the maintenance screen (`DownTimeTaker`); Reload RenCore runs it |
 | `Assets/Brand/` | RenCore logo and thumbnail |
 | `RenLibLegacy.lua`, `RenLibTesting.lua` | Older builds kept for reference |
 | `docs/`, `tests/` | Notes and test scripts |
 
-## OpenSource-futur
+## Open source
 
-WE are currently planning on making RenCore OpenSource , including its scripts and a brand new unified naming convention for our scripts ( UNC-S ) that we have made to help YOU create scripts with our UI library.
-We just need to sort some things out before opensroucing everything !
+RenCore is going open source, including its scripts and UNC-S (Unified Naming Convention for Scripts), the convention we made to help you build scripts with this UI library. We are sorting out a few last things before everything is published.

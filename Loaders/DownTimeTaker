@@ -1,406 +1,169 @@
--- RenCore Maintenance UI
-local function showMaintenanceUI()
-	local ScreenGui = Instance.new("ScreenGui")
-	ScreenGui.Name = "RenCoreMaintenanceUI"
-	ScreenGui.ResetOnSpawn = false
-	ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	
-	-- Protection for exploit environments
-	if syn and syn.protect_gui then
-		syn.protect_gui(ScreenGui)
-		ScreenGui.Parent = game:GetService("CoreGui")
-	elseif gethui then
-		ScreenGui.Parent = gethui()
-	else
-		ScreenGui.Parent = game:GetService("CoreGui")
-	end
-	
-	-- Main Frame
-	local MainFrame = Instance.new("Frame")
-	MainFrame.Name = "MainFrame"
-	MainFrame.Parent = ScreenGui
-	MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-	MainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
-	MainFrame.Size = UDim2.new(0, 450, 0, 350)
-	MainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-	MainFrame.BorderSizePixel = 0
-	
-	local UICorner = Instance.new("UICorner")
-	UICorner.CornerRadius = UDim.new(0, 12)
-	UICorner.Parent = MainFrame
-	
-	local UIStroke = Instance.new("UIStroke")
-	UIStroke.Color = Color3.fromRGB(60, 60, 70)
-	UIStroke.Thickness = 2
-	UIStroke.Parent = MainFrame
-	
-	-- Close Button
-	local CloseButton = Instance.new("TextButton")
-	CloseButton.Name = "CloseButton"
-	CloseButton.Parent = MainFrame
-	CloseButton.Position = UDim2.new(1, -40, 0, 10)
-	CloseButton.Size = UDim2.new(0, 30, 0, 30)
-	CloseButton.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
-	CloseButton.BorderSizePixel = 0
-	CloseButton.Font = Enum.Font.GothamBold
-	CloseButton.Text = "X"
-	CloseButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-	CloseButton.TextSize = 16
-	CloseButton.AutoButtonColor = false
-	
-	local CloseButtonCorner = Instance.new("UICorner")
-	CloseButtonCorner.CornerRadius = UDim.new(0, 6)
-	CloseButtonCorner.Parent = CloseButton
-	
-	-- Title
-	local TitleContainer = Instance.new("Frame")
-	TitleContainer.Name = "TitleContainer"
-	TitleContainer.Parent = MainFrame
-	TitleContainer.Position = UDim2.new(0, 0, 0, 20)
-	TitleContainer.Size = UDim2.new(1, 0, 0, 50)
-	TitleContainer.BackgroundTransparency = 1
-	
-	local Title = Instance.new("TextLabel")
-	Title.Name = "Title"
-	Title.Parent = TitleContainer
-	Title.Position = UDim2.new(0, 0, 0, 0)
-	Title.Size = UDim2.new(1, 0, 0, 40)
-	Title.BackgroundTransparency = 1
-	Title.Font = Enum.Font.GothamBold
-	Title.Text = "⚠️ RenCore Maintenance"
-	Title.TextColor3 = Color3.fromRGB(255, 165, 0)
-	Title.TextSize = 22
-	Title.TextStrokeTransparency = 0.8
-	
-	local Subtitle = Instance.new("TextLabel")
-	Subtitle.Name = "Subtitle"
-	Subtitle.Parent = TitleContainer
-	Subtitle.Position = UDim2.new(0, 0, 0.6, 0)
-	Subtitle.Size = UDim2.new(1, 0, 0, 20)
-	Subtitle.BackgroundTransparency = 1
-	Subtitle.Font = Enum.Font.Gotham
-	Subtitle.Text = "Temporary Service Interruption"
-	Subtitle.TextColor3 = Color3.fromRGB(200, 200, 200)
-	Subtitle.TextSize = 13
-	
-	-- Main Message
-	local MessageLabel = Instance.new("TextLabel")
-	MessageLabel.Name = "MessageLabel"
-	MessageLabel.Parent = MainFrame
-	MessageLabel.Position = UDim2.new(0, 40, 0.25, 0)
-	MessageLabel.Size = UDim2.new(1, -80, 0, 100)
-	MessageLabel.BackgroundTransparency = 1
-	MessageLabel.Font = Enum.Font.Gotham
-	MessageLabel.Text = "RenCore is currently down for development reasons.\n\nWe're working hard to bring you an improved experience with new features and better performance.\n\nPlease join our Discord server for updates and announcements."
-	MessageLabel.TextColor3 = Color3.fromRGB(220, 220, 220)
-	MessageLabel.TextSize = 14
-	MessageLabel.TextWrapped = true
-	MessageLabel.TextYAlignment = Enum.TextYAlignment.Top
-	MessageLabel.RichText = true
-	
-	-- Discord Link Container
-	local DiscordContainer = Instance.new("Frame")
-	DiscordContainer.Name = "DiscordContainer"
-	DiscordContainer.Parent = MainFrame
-	DiscordContainer.Position = UDim2.new(0.5, -160, 0.6, 0)
-	DiscordContainer.Size = UDim2.new(0, 320, 0, 60)
-	DiscordContainer.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
-	DiscordContainer.BorderSizePixel = 0
-	
-	local DiscordCorner = Instance.new("UICorner")
-	DiscordCorner.CornerRadius = UDim.new(0, 8)
-	DiscordCorner.Parent = DiscordContainer
-	
-	local DiscordStroke = Instance.new("UIStroke")
-	DiscordStroke.Color = Color3.fromRGB(88, 101, 242) -- Discord blurple
-	DiscordStroke.Thickness = 2
-	DiscordStroke.Parent = DiscordContainer
-	
-	-- Discord Icon
-	local DiscordIcon = Instance.new("ImageLabel")
-	DiscordIcon.Name = "DiscordIcon"
-	DiscordIcon.Parent = DiscordContainer
-	DiscordIcon.Position = UDim2.new(0, 15, 0.5, -12)
-	DiscordIcon.Size = UDim2.new(0, 24, 0, 24)
-	DiscordIcon.BackgroundTransparency = 1
-	DiscordIcon.Image = "rbxassetid://3926305904" -- Discord icon
-	DiscordIcon.ImageRectOffset = Vector2.new(524, 204)
-	DiscordIcon.ImageRectSize = Vector2.new(36, 36)
-	DiscordIcon.ImageColor3 = Color3.fromRGB(220, 220, 220)
-	
-	-- Centered Discord Link Text
-	local DiscordLink = Instance.new("TextLabel")
-	DiscordLink.Name = "DiscordLink"
-	DiscordLink.Parent = DiscordContainer
-	DiscordLink.AnchorPoint = Vector2.new(0.5, 0.5)
-	DiscordLink.Position = UDim2.new(0.5, 0, 0.5, 0)
-	DiscordLink.Size = UDim2.new(0.7, 0, 0, 30)
-	DiscordLink.BackgroundTransparency = 1
-	DiscordLink.Font = Enum.Font.GothamBold
-	DiscordLink.Text = "discord.gg/amwATssmU4"
-	DiscordLink.TextColor3 = Color3.fromRGB(88, 101, 242)
-	DiscordLink.TextSize = 15
-	DiscordLink.TextXAlignment = Enum.TextXAlignment.Center
-	
-	-- Copy Button
-	local CopyButton = Instance.new("TextButton")
-	CopyButton.Name = "CopyButton"
-	CopyButton.Parent = DiscordContainer
-	CopyButton.Position = UDim2.new(1, -70, 0.5, -15)
-	CopyButton.Size = UDim2.new(0, 60, 0, 30)
-	CopyButton.BackgroundColor3 = Color3.fromRGB(88, 101, 242)
-	CopyButton.BorderSizePixel = 0
-	CopyButton.Font = Enum.Font.GothamBold
-	CopyButton.Text = "COPY"
-	CopyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-	CopyButton.TextSize = 12
-	CopyButton.AutoButtonColor = false
-	
-	local CopyButtonCorner = Instance.new("UICorner")
-	CopyButtonCorner.CornerRadius = UDim.new(0, 6)
-	CopyButtonCorner.Parent = CopyButton
-	
-	-- Status Message
-	local StatusLabel = Instance.new("TextLabel")
-	StatusLabel.Name = "StatusLabel"
-	StatusLabel.Parent = MainFrame
-	StatusLabel.Position = UDim2.new(0, 20, 1, -40)
-	StatusLabel.Size = UDim2.new(1, -40, 0, 20)
-	StatusLabel.BackgroundTransparency = 1
-	StatusLabel.Font = Enum.Font.Gotham
-	StatusLabel.Text = "Thank you for your patience! ❤️"
-	StatusLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
-	StatusLabel.TextSize = 12
-	
-	--! ANIMATIONS AND FUNCTIONALITY
-	local TweenService = game:GetService("TweenService")
-	local UserInputService = game:GetService("UserInputService")
-	local dragging = false
-	local dragInput, mousePos, framePos
-	
-	-- Entrance Animation
-	MainFrame.Position = UDim2.new(0.5, 0, 0.5, 100)
-	MainFrame.BackgroundTransparency = 1
-	MainFrame.Visible = true
-	
-	local entranceTween = TweenService:Create(MainFrame, TweenInfo.new(0.8, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0.5, 0),
-		BackgroundTransparency = 0
-	})
-	entranceTween:Play()
-	
-	entranceTween.Completed:Connect(function()
-		-- Fade in elements
-		local children = MainFrame:GetChildren()
-		for _, child in ipairs(children) do
-			if child:IsA("GuiObject") and child ~= MainFrame then
-				child.BackgroundTransparency = 1
-				if child:IsA("TextLabel") or child:IsA("TextButton") then
-					child.TextTransparency = 1
-				end
-				if child:IsA("ImageLabel") then
-					child.ImageTransparency = 1
-				end
-				
-				TweenService:Create(child, TweenInfo.new(0.5), {
-					BackgroundTransparency = child.Name == "TitleContainer" and 1 or child.BackgroundTransparency
-				}):Play()
-				
-				if child:IsA("TextLabel") or child:IsA("TextButton") then
-					TweenService:Create(child, TweenInfo.new(0.5), {
-						TextTransparency = 0
-					}):Play()
-				end
-				if child:IsA("ImageLabel") then
-					TweenService:Create(child, TweenInfo.new(0.5), {
-						ImageTransparency = 0
-					}):Play()
-				end
-			end
-		end
-	end)
-	
-	--! DRAGGABLE FUNCTIONALITY
-	MainFrame.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			dragging = true
-			mousePos = input.Position
-			framePos = MainFrame.Position
-			
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
-			end)
-		end
-	end)
-	
-	MainFrame.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement then
-			dragInput = input
-		end
-	end)
-	
-	UserInputService.InputChanged:Connect(function(input)
-		if input == dragInput and dragging then
-			local delta = input.Position - mousePos
-			MainFrame.Position = UDim2.new(
-				framePos.X.Scale,
-				framePos.X.Offset + delta.X,
-				framePos.Y.Scale,
-				framePos.Y.Offset + delta.Y
-			)
-		end
-	end)
-	
-	-- Close Button Functionality
-	CloseButton.MouseButton1Click:Connect(function()
-		local exitTween = TweenService:Create(MainFrame, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			Position = UDim2.new(0.5, 0, 0.5, 100),
-			BackgroundTransparency = 1
-		})
-		exitTween:Play()
-		
-		exitTween.Completed:Connect(function()
-			ScreenGui:Destroy()
-		end)
-	end)
-	
-	CloseButton.MouseEnter:Connect(function()
-		TweenService:Create(CloseButton, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(220, 70, 70)}):Play()
-	end)
-	
-	CloseButton.MouseLeave:Connect(function()
-		TweenService:Create(CloseButton, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(180, 50, 50)}):Play()
-	end)
-	
-	-- Copy Button Functionality
-	local function copyToClipboard(text)
-		local success = pcall(function()
-			if setclipboard then
-				setclipboard(text)
-				return true
-			elseif writeclipboard then
-				writeclipboard(text)
-				return true
-			elseif toclipboard then
-				toclipboard(text)
-				return true
-			end
-		end)
-		return success
-	end
-	
-	CopyButton.MouseButton1Click:Connect(function()
-		local discordLink = "https://discord.gg/amwATssmU4"
-		local originalText = CopyButton.Text
-		local originalColor = CopyButton.BackgroundColor3
-		
-		if copyToClipboard(discordLink) then
-			CopyButton.Text = "✓ COPIED!"
-			CopyButton.BackgroundColor3 = Color3.fromRGB(0, 180, 100)
-			StatusLabel.Text = "Discord link copied to clipboard!"
-			StatusLabel.TextColor3 = Color3.fromRGB(0, 180, 100)
-			
-			-- Button pulse effect
-			TweenService:Create(CopyButton, TweenInfo.new(0.1), {
-				Size = UDim2.new(0, 65, 0, 32)
-			}):Play()
-			
-			task.wait(0.1)
-			
-			TweenService:Create(CopyButton, TweenInfo.new(0.1), {
-				Size = UDim2.new(0, 60, 0, 30)
-			}):Play()
-			
-			-- Reset after delay
-			task.wait(2)
-			CopyButton.Text = originalText
-			CopyButton.BackgroundColor3 = originalColor
-			StatusLabel.Text = "Thank you for your patience! ❤️"
-			StatusLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
-		else
-			CopyButton.Text = "FAILED"
-			CopyButton.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
-			StatusLabel.Text = "Failed to copy. Link: " .. discordLink
-			StatusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-			
-			task.wait(2)
-			CopyButton.Text = originalText
-			CopyButton.BackgroundColor3 = originalColor
-			StatusLabel.Text = "Thank you for your patience! ❤️"
-			StatusLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
-		end
-	end)
-	
-	CopyButton.MouseEnter:Connect(function()
-		if CopyButton.Text == "COPY" then
-			TweenService:Create(CopyButton, TweenInfo.new(0.2), {
-				BackgroundColor3 = Color3.fromRGB(114, 137, 218)
-			}):Play()
-		end
-	end)
-	
-	CopyButton.MouseLeave:Connect(function()
-		if CopyButton.Text == "COPY" then
-			TweenService:Create(CopyButton, TweenInfo.new(0.2), {
-				BackgroundColor3 = Color3.fromRGB(88, 101, 242)
-			}):Play()
-		end
-	end)
-	
-	-- Discord Container Hover Effect
-	DiscordContainer.MouseEnter:Connect(function()
-		TweenService:Create(DiscordStroke, TweenInfo.new(0.2), {
-			Thickness = 3
-		}):Play()
-		TweenService:Create(DiscordContainer, TweenInfo.new(0.2), {
-			BackgroundColor3 = Color3.fromRGB(40, 40, 45)
-		}):Play()
-	end)
-	
-	DiscordContainer.MouseLeave:Connect(function()
-		TweenService:Create(DiscordStroke, TweenInfo.new(0.2), {
-			Thickness = 2
-		}):Play()
-		TweenService:Create(DiscordContainer, TweenInfo.new(0.2), {
-			BackgroundColor3 = Color3.fromRGB(35, 35, 40)
-		}):Play()
-	end)
-	
-	-- Discord Link hover effect
-	DiscordLink.MouseEnter:Connect(function()
-		TweenService:Create(DiscordLink, TweenInfo.new(0.2), {
-			TextColor3 = Color3.fromRGB(114, 137, 218)
-		}):Play()
-	end)
-	
-	DiscordLink.MouseLeave:Connect(function()
-		TweenService:Create(DiscordLink, TweenInfo.new(0.2), {
-			TextColor3 = Color3.fromRGB(88, 101, 242)
-		}):Play()
-	end)
-	
-	-- Auto-close after 30 seconds (optional)
-	task.spawn(function()
-		task.wait(30)
-		if ScreenGui and ScreenGui.Parent then
-			local fadeOut = TweenService:Create(MainFrame, TweenInfo.new(1), {
-				BackgroundTransparency = 1
-			})
-			fadeOut:Play()
-			
-			fadeOut.Completed:Connect(function()
-				ScreenGui:Destroy()
-			end)
-		end
-	end)
+-- RenCore maintenance screen (Loaders/DownTimeTaker)
+-- Shown by RenCoreLoader while the hub is offline. "Check again" re-runs the loader,
+-- so players get the hub as soon as maintenance ends.
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local LOADER_URL = "https://raw.githubusercontent.com/xsakyx/RobloxUILib/refs/heads/main/Loaders/RenCoreLoader"
+local DISCORD = "https://discord.gg/amwATssmU4"
+local LocalPlayer = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait() or Players.LocalPlayer
+
+local COLORS = {
+	Back = Color3.fromRGB(14, 14, 20), Card = Color3.fromRGB(22, 22, 30), Field = Color3.fromRGB(30, 30, 40),
+	Stroke = Color3.fromRGB(50, 50, 66), Text = Color3.fromRGB(238, 238, 248), Sub = Color3.fromRGB(150, 150, 168),
+	Warn = Color3.fromRGB(255, 176, 60), Discord = Color3.fromRGB(88, 101, 242), Good = Color3.fromRGB(70, 200, 130),
+}
+
+local function make(class, props, parent)
+	local object = Instance.new(class)
+	for k, v in pairs(props) do object[k] = v end
+	object.Parent = parent
+	return object
+end
+local function round(object, radius) make("UICorner", {CornerRadius = UDim.new(0, radius or 8)}, object) return object end
+local function label(props, parent)
+	props.BackgroundTransparency = 1
+	props.Font = props.Font or Enum.Font.Gotham
+	props.TextColor3 = props.TextColor3 or COLORS.Text
+	props.TextSize = props.TextSize or 13
+	return make("TextLabel", props, parent)
 end
 
--- Entry point function
-local function initMaintenanceUI()
-	showMaintenanceUI()
+local executor = "Unknown"
+pcall(function() executor = (identifyexecutor or getexecutorname)() end)
+local gameName = "this game"
+task.spawn(function()
+	local ok, info = pcall(MarketplaceService.GetProductInfo, MarketplaceService, game.PlaceId)
+	if ok and info and info.Name then gameName = info.Name end
+end)
+
+local gui = make("ScreenGui", {Name = "RenCoreMaintenance", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 9999}, nil)
+if syn and syn.protect_gui then pcall(syn.protect_gui, gui) end
+if not pcall(function() gui.Parent = gethui and gethui() or game:GetService("CoreGui") end) then
+	gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- Initialize the UI
-initMaintenanceUI()
+local card = round(make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.55), Size = UDim2.fromOffset(440, 390),
+	BackgroundColor3 = COLORS.Card, BackgroundTransparency = 1}, gui), 16)
+local stroke = make("UIStroke", {Color = COLORS.Stroke, Thickness = 1, Transparency = 1}, card)
+make("UIScale", {Scale = math.clamp(workspace.CurrentCamera.ViewportSize.X / 1100, 0.7, 1)}, card)
+make("UIGradient", {Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(205, 205, 215))}, card)
+
+-- Header
+local pill = round(make("Frame", {Position = UDim2.fromOffset(24, 22), Size = UDim2.fromOffset(118, 24), BackgroundColor3 = COLORS.Warn,
+	BackgroundTransparency = 0.82}, card), 12)
+local dot = round(make("Frame", {Position = UDim2.fromOffset(10, 8), Size = UDim2.fromOffset(8, 8), BackgroundColor3 = COLORS.Warn}, pill), 4)
+label({Text = "MAINTENANCE", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = COLORS.Warn, Position = UDim2.fromOffset(24, 0),
+	Size = UDim2.new(1, -28, 1, 0), TextXAlignment = Enum.TextXAlignment.Left}, pill)
+local close = round(make("TextButton", {Position = UDim2.new(1, -46, 0, 18), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = COLORS.Field,
+	Text = "×", Font = Enum.Font.GothamBold, TextSize = 20, TextColor3 = COLORS.Sub, AutoButtonColor = false}, card), 8)
+
+label({Text = "RenCore is getting an update", Font = Enum.Font.GothamBold, TextSize = 22, Position = UDim2.fromOffset(24, 58),
+	Size = UDim2.new(1, -48, 0, 28), TextXAlignment = Enum.TextXAlignment.Left}, card)
+label({Text = "The hub is offline while we ship new features and fixes. Your settings and configs are safe. "
+	.. "Press Check again in a bit, or join the Discord to know the moment it's back.",
+	TextColor3 = COLORS.Sub, TextWrapped = true, Position = UDim2.fromOffset(24, 92), Size = UDim2.new(1, -48, 0, 54),
+	TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top}, card)
+
+-- Info rows
+local info = round(make("Frame", {Position = UDim2.fromOffset(24, 154), Size = UDim2.new(1, -48, 0, 104), BackgroundColor3 = COLORS.Field}, card), 10)
+make("UIListLayout", {Padding = UDim.new(0, 2)}, info)
+make("UIPadding", {PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14), PaddingTop = UDim.new(0, 8)}, info)
+local rows = {}
+local function row(name)
+	local frame = make("Frame", {Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1}, info)
+	label({Text = name, TextColor3 = COLORS.Sub, Size = UDim2.new(0.4, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Left}, frame)
+	rows[name] = label({Text = "-", Font = Enum.Font.GothamMedium, Position = UDim2.fromScale(0.4, 0), Size = UDim2.new(0.6, 0, 1, 0),
+		TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd}, frame)
+end
+row("Game") row("Server") row("Executor") row("Waiting")
+
+-- Discord
+local discord = round(make("Frame", {Position = UDim2.fromOffset(24, 270), Size = UDim2.new(1, -48, 0, 48), BackgroundColor3 = COLORS.Discord,
+	BackgroundTransparency = 0.85}, card), 10)
+make("UIStroke", {Color = COLORS.Discord, Thickness = 1, Transparency = 0.4}, discord)
+label({Text = "discord.gg/amwATssmU4", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = Color3.fromRGB(170, 180, 255),
+	Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -110, 1, 0), TextXAlignment = Enum.TextXAlignment.Left}, discord)
+local copy = round(make("TextButton", {Position = UDim2.new(1, -92, 0.5, -15), Size = UDim2.fromOffset(80, 30), BackgroundColor3 = COLORS.Discord,
+	Text = "Copy", Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = COLORS.Text, AutoButtonColor = false}, discord), 8)
+
+-- Actions
+local retry = round(make("TextButton", {Position = UDim2.fromOffset(24, 330), Size = UDim2.new(1, -48, 0, 40), BackgroundColor3 = COLORS.Text,
+	Text = "Check again", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = COLORS.Back, AutoButtonColor = false}, card), 10)
+
+-- Behaviour
+local alive, started = true, os.clock()
+local function destroy()
+	if not alive then return end
+	alive = false
+	local tween = TweenService:Create(card, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{Position = UDim2.fromScale(0.5, 0.56), BackgroundTransparency = 1})
+	TweenService:Create(stroke, TweenInfo.new(0.25), {Transparency = 1}):Play()
+	tween:Play()
+	tween.Completed:Wait()
+	gui:Destroy()
+end
+
+TweenService:Create(card, TweenInfo.new(0.45, Enum.EasingStyle.Quint), {Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 0}):Play()
+TweenService:Create(stroke, TweenInfo.new(0.45), {Transparency = 0}):Play()
+
+task.spawn(function()
+	while alive do
+		local elapsed = math.floor(os.clock() - started)
+		rows.Game.Text = gameName
+		rows.Server.Text = #Players:GetPlayers() .. " / " .. Players.MaxPlayers .. " players"
+		rows.Executor.Text = executor
+		rows.Waiting.Text = string.format("%d:%02d", elapsed // 60, elapsed % 60)
+		dot.BackgroundTransparency = (elapsed % 2 == 0) and 0 or 0.6
+		task.wait(1)
+	end
+end)
+
+copy.MouseButton1Click:Connect(function()
+	local clipboard = setclipboard or toclipboard
+	local ok = clipboard and pcall(clipboard, DISCORD)
+	copy.Text = ok and "Copied" or "Failed"
+	copy.BackgroundColor3 = ok and COLORS.Good or Color3.fromRGB(220, 80, 80)
+	task.delay(1.6, function()
+		copy.Text, copy.BackgroundColor3 = "Copy", COLORS.Discord
+	end)
+end)
+
+retry.MouseButton1Click:Connect(function()
+	retry.Text = "Checking..."
+	local ok, source = pcall(game.HttpGet, game, LOADER_URL)
+	local chunk = ok and type(source) == "string" and loadstring(source)
+	if not chunk then
+		retry.Text = "Still offline, try again soon"
+		task.delay(2, function() if alive then retry.Text = "Check again" end end)
+		return
+	end
+	destroy()
+	task.spawn(chunk)
+end)
+
+close.MouseButton1Click:Connect(destroy)
+
+-- Drag with mouse or touch
+local dragging, dragStart, startPos
+card.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging, dragStart, startPos = true, input.Position, card.Position
+	end
+end)
+local moveConnection = UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		card.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+	end
+end)
+local endConnection = UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+end)
+gui.Destroying:Connect(function()
+	moveConnection:Disconnect()
+	endConnection:Disconnect()
+end)
