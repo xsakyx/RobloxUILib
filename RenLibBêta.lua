@@ -4,10 +4,10 @@
     ██████╔╝█████╗  ██╔██╗ ██║██║     ██║██████╔╝
     ██╔══██╗██╔══╝  ██║╚██╗██║██║     ██║██╔══██╗
     ██║  ██║███████╗██║ ╚████║███████╗██║██████╔╝
-    ╚═╝  ╚═╝╚══════╝╚═╝  ╚═══╝╚══════╝╚═╝╚═════╝   V9 "Seraph"
+    ╚═╝  ╚═╝╚══════╝╚═╝  ╚═══╝╚══════╝╚═╝╚═════╝   V9.1 "Seraph"
 
     Single-file Roblox UI library. Desktop, tablet and phone.
-    local RenLib = loadstring(game:HttpGet("https://raw.githubusercontent.com/xsakyx/RobloxUILib/main/RenLib.lua"))()
+    local RenLib = loadstring(game:HttpGet("https://raw.githubusercontent.com/xsakyx/RobloxUILib/main/RenLibB%C3%AAta.lua"))()
 ]]
 
 --// SERVICES ------------------------------------------------------------------
@@ -55,6 +55,7 @@ local FS = {
     delfile = capture(delfile),
     listfiles = capture(listfiles),
 }
+local GetCustomAsset = capture(getcustomasset, getsynasset)
 local SetClipboard = capture(setclipboard, toclipboard, set_clipboard)
 local GetHui = capture(gethui, get_hidden_gui)
 local ProtectGui = capture(syn and syn.protect_gui, protectgui)
@@ -62,7 +63,7 @@ local IdentifyExecutor = capture(identifyexecutor, getexecutorname)
 
 --// LIBRARY ROOT --------------------------------------------------------------
 local Library = {
-    Version = "9.0.0",
+    Version = "9.1.0",
     Codename = "Seraph",
     Name = "RenLib",
     Flags = {},
@@ -190,7 +191,14 @@ local function ShallowCopy(t)
     return r
 end
 
+-- The usable area is the ScreenGui itself (it already excludes the Roblox top bar inset);
+-- the camera viewport is only a fallback before the ScreenGui exists.
+local GuiRoot = nil
 local function Viewport()
+    if GuiRoot then
+        local size = GuiRoot.AbsoluteSize
+        if size.X > 0 and size.Y > 0 then return size end
+    end
     local cam = workspace.CurrentCamera
     return cam and cam.ViewportSize or Vector2.new(1280, 720)
 end
@@ -348,6 +356,12 @@ local function Bind(inst, prop, token)
     if ok and v ~= nil then inst[prop] = v end
 end
 
+-- Material layering. Every layer gets a share of the window transparency so stacked
+-- surfaces never turn into a dark box: main 100%, sidebar 85%, cards 70%, rows 50%.
+local function SurfaceAlpha() return Library.Transparency * 0.5 end
+local function SidebarAlpha() return Library.Transparency * 0.85 end
+local function CardAlpha() return Library.Transparency * 0.7 end
+
 local function GetFont(weight, mono)
     return Font.new(mono and MONO_FONT or Library.FontFamily, weight or Enum.FontWeight.Regular)
 end
@@ -386,6 +400,12 @@ local function New(class, props, children)
         end
     end
     if theme then
+        -- Element / Field surfaces follow the window material so a translucent window
+        -- reads as one frosted sheet instead of opaque slabs floating on glass.
+        local bg = theme.BackgroundColor3
+        if (bg == "Element" or bg == "Field") and theme.BackgroundTransparency == nil and props.BackgroundTransparency == nil then
+            theme.BackgroundTransparency = SurfaceAlpha
+        end
         for p, t in pairs(theme) do Bind(inst, p, t) end
     end
     if weight or mono then
@@ -554,6 +574,7 @@ do
     end
 end
 Library.ScreenGui = ScreenGui
+GuiRoot = ScreenGui
 
 --// POINTER DISPATCH (one global listener for every drag in the library) ------
 local ActiveDrag = nil
@@ -813,6 +834,83 @@ end
 
 local function SettingsPath()
     return Library.Folder .. "/settings.json"
+end
+
+--// BRAND LOGO ------------------------------------------------------------------------------------
+-- The RenCore logo ships in the repository (Assets/Brand/RenCore.png). Executors with
+-- getcustomasset download it once, cache it next to the settings file, and every brand
+-- slot swaps to it. Without file access the uploaded asset is used, and an "R" mark sits
+-- underneath both so the slot is never an empty coloured square.
+local BRAND_URL = "https://raw.githubusercontent.com/xsakyx/RobloxUILib/main/Assets/Brand/RenCore.png"
+local Brand = {Image = nil, Slots = {}, Loading = false}
+Library.Brand = Brand
+
+function Brand:_apply()
+    local alive = {}
+    for _, img in ipairs(self.Slots) do
+        if img.Parent then
+            alive[#alive + 1] = img
+            img.Image = self.Image
+        end
+    end
+    self.Slots = alive
+end
+
+function Brand:Load()
+    if self.Loading or self.Image or not GetCustomAsset or not FS.writefile or not FS.isfile then return end
+    self.Loading = true
+    task.spawn(function()
+        local path = Library.Folder .. "/Assets/RenCore.png"
+        local okE, exists = pcall(FS.isfile, path)
+        if not (okE and exists) then
+            local got, data = pcall(function() return game:HttpGet(BRAND_URL) end)
+            if not got or type(data) ~= "string" or #data < 1024 or string.sub(data, 2, 4) ~= "PNG" then
+                self.Loading = false
+                return
+            end
+            EnsureFolder(Library.Folder .. "/Assets")
+            if not pcall(FS.writefile, path, data) then
+                self.Loading = false
+                return
+            end
+        end
+        local okA, asset = pcall(GetCustomAsset, path)
+        if okA and type(asset) == "string" and asset ~= "" and not Library.Unloaded then
+            self.Image = asset
+            self:_apply()
+        end
+        self.Loading = false
+    end)
+end
+
+-- Builds a logo tile. `custom` is a user icon (tinted on the accent tile); without it
+-- the full-colour RenCore logo fills the tile.
+function Brand:Slot(parent, size, z, custom, radius)
+    local tile = New("Frame", {Name = "Logo", Size = UDim2.fromOffset(size, size), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = z, Parent = parent})
+    Corner(radius or math.floor(size * 0.28 + 0.5), tile)
+    AccentGradient(tile, 45)
+    local img
+    if custom then
+        img = New("ImageLabel", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.66, 0.66),
+            BackgroundTransparency = 1, Image = custom, ZIndex = z + 2, Theme = {ImageColor3 = "AccentText"}, Parent = tile})
+    else
+        local mark = Label({Text = "R", Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, Weight = "Heavy", TextSize = math.floor(size * 0.56),
+            TextTruncate = Enum.TextTruncate.None, ZIndex = z + 1, Theme = {TextColor3 = "AccentText"}, Parent = tile})
+        img = New("ImageLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = self.Image or Library.Icons.Brand,
+            ScaleType = Enum.ScaleType.Fit, ZIndex = z + 2, Parent = tile})
+        -- Once a real logo has loaded, the fallback tile and mark step aside.
+        local function sync()
+            local okL, isLoaded = pcall(function() return img.IsLoaded end)
+            local loaded = okL and isLoaded == true and img.Image ~= ""
+            tile.BackgroundTransparency = loaded and 1 or 0
+            mark.Visible = not loaded
+        end
+        pcall(function() img:GetPropertyChangedSignal("IsLoaded"):Connect(sync) end)
+        img:GetPropertyChangedSignal("Image"):Connect(sync)
+        sync()
+        table.insert(self.Slots, img)
+    end
+    return tile, img
 end
 
 --// THEME API -----------------------------------------------------------------------
@@ -1467,39 +1565,94 @@ function Library:Notify(opts, content, duration)
 end
 
 --// WATERMARK --------------------------------------------------------------------------------
+-- A slim pill: logo, name, then live fps / ping / clock. It renders beneath every window
+-- (lower ZIndex) so a maximized window is never covered, and its counter only runs while shown.
 do
     local wm = New("Frame", {
-        Name = "Watermark", Visible = false, Position = UDim2.fromOffset(16, 12), Size = UDim2.fromOffset(0, 30),
-        AutomaticSize = Enum.AutomaticSize.X, ZIndex = 120, Theme = {BackgroundColor3 = "Panel"}, Parent = ScreenGui,
+        Name = "Watermark", Visible = false, Position = UDim2.fromOffset(14, 12), Size = UDim2.fromOffset(0, 30),
+        AutomaticSize = Enum.AutomaticSize.X, ZIndex = 4,
+        Theme = {BackgroundColor3 = "Panel", BackgroundTransparency = function() return 0.06 + Library.Transparency * 0.5 end},
+        Parent = ScreenGui,
     })
-    Corner(8, wm)
-    Stroke("StrokeSoft", wm)
+    Corner(UDim.new(1, 0), wm)
+    Stroke("Stroke", wm, 1, 0.4)
     ScaleObject(wm)
-    Padding(wm, 0, 12, 0, 14)
-    local bar = New("Frame", {Position = UDim2.new(0, -14, 0, 0), Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 121, Parent = wm})
-    AccentGradient(bar, 90)
-    Corner(2, bar)
-    local text = Label({Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, TextSize = 13, Weight = "SemiBold",
-        TextTruncate = Enum.TextTruncate.None, ZIndex = 121, Parent = wm})
-    local hit = Hitbox(wm, 122)
-    MakeFloatingDraggable(hit, wm)
-    local format = "RenLib  ·  {fps} fps  ·  {ping} ms  ·  {time}"
+    Padding(wm, 0, 13, 0, 5)
+    List(wm, 9, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+
+    local logo = Brand:Slot(wm, 20, 5, nil, 10)
+    logo.LayoutOrder = 1
+    local title = Label({Text = "RenLib", Size = UDim2.new(0, 0, 0, 30), AutomaticSize = Enum.AutomaticSize.X, TextSize = 13, Weight = "Bold",
+        TextTruncate = Enum.TextTruncate.None, LayoutOrder = 2, ZIndex = 5, Parent = wm})
+    local custom = Label({Text = "", Size = UDim2.new(0, 0, 0, 30), AutomaticSize = Enum.AutomaticSize.X, TextSize = 12, Weight = "Medium",
+        TextTruncate = Enum.TextTruncate.None, Visible = false, LayoutOrder = 3, ZIndex = 5, Theme = {TextColor3 = "SubText"}, Parent = wm})
+
+    local parts = {}
+    local function separator(order)
+        local s = New("Frame", {Size = UDim2.fromOffset(1, 12), LayoutOrder = order, ZIndex = 5, Theme = {BackgroundColor3 = "Stroke"}, Parent = wm})
+        parts[#parts + 1] = s
+    end
+    local function stat(order, unit)
+        local holder = New("Frame", {Size = UDim2.new(0, 0, 0, 30), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, LayoutOrder = order,
+            ZIndex = 5, Parent = wm})
+        List(holder, 4, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+        local value = Label({Text = "--", Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, TextSize = 12, Mono = true,
+            TextTruncate = Enum.TextTruncate.None, LayoutOrder = 2, ZIndex = 5, Parent = holder})
+        if unit then
+            Label({Text = unit, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, TextSize = 11, Weight = "Medium",
+                TextTruncate = Enum.TextTruncate.None, LayoutOrder = 3, ZIndex = 5, Theme = {TextColor3 = "Muted"}, Parent = holder})
+        end
+        parts[#parts + 1] = holder
+        return holder, value
+    end
+    separator(10)
+    local fpsHolder, fpsValue = stat(11, "fps")
+    local fpsDot = New("Frame", {Size = UDim2.fromOffset(6, 6), LayoutOrder = 1, ZIndex = 5, BackgroundColor3 = Theme.Success, Parent = fpsHolder})
+    Corner(UDim.new(1, 0), fpsDot)
+    separator(12)
+    local _, pingValue = stat(13, "ms")
+    separator(14)
+    local _, clockValue = stat(15, nil)
+
+    MakeFloatingDraggable(wm, wm)
+    local format = nil -- legacy single-line format string, e.g. "{user} · {fps} fps"
     local loop
+    local lastFps = 60
 
     local function render(fps)
+        lastFps = fps
         local ping = 0
         pcall(function() ping = math.floor(LocalPlayer:GetNetworkPing() * 1000) end)
-        local s = format
-        s = string.gsub(s, "{fps}", tostring(fps))
-        s = string.gsub(s, "{ping}", tostring(ping))
-        s = string.gsub(s, "{time}", os.date("%H:%M"))
-        s = string.gsub(s, "{user}", LocalPlayer.DisplayName)
-        text.Text = s
+        if format then
+            local s = format
+            s = string.gsub(s, "{fps}", tostring(fps))
+            s = string.gsub(s, "{ping}", tostring(ping))
+            s = string.gsub(s, "{time}", os.date("%H:%M"))
+            s = string.gsub(s, "{user}", LocalPlayer.DisplayName)
+            custom.Text = s
+            return
+        end
+        fpsValue.Text = tostring(fps)
+        pingValue.Text = tostring(ping)
+        clockValue.Text = os.date("%H:%M")
+        fpsDot.BackgroundColor3 = (fps >= 50 and Theme.Success) or (fps >= 30 and Theme.Warning) or Theme.Error
     end
+    Library:OnThemeChanged(function() render(lastFps) end)
 
-    function Library:SetWatermark(fmt)
-        if type(fmt) == "string" then format = fmt end
-        render(60)
+    -- SetWatermark("My Hub") renames the pill; a string with {fps}/{ping}/{time}/{user}
+    -- tokens switches to a single custom line.
+    function Library:SetWatermark(text)
+        if type(text) == "string" then
+            if string.find(text, "{", 1, true) then
+                format = text
+            else
+                format = nil
+                title.Text = text
+            end
+        end
+        custom.Visible = format ~= nil
+        for _, p in ipairs(parts) do p.Visible = format == nil end
+        render(lastFps)
     end
 
     function Library:SetWatermarkVisible(visible)
@@ -1510,18 +1663,19 @@ do
             loop = Connect(RunService.Heartbeat, function(dt)
                 frames = frames + 1
                 elapsed = elapsed + dt
-                if elapsed >= 0.5 then
+                if elapsed >= 1 then
                     render(math.floor(frames / elapsed + 0.5))
                     frames, elapsed = 0, 0
                 end
             end)
-            render(60)
+            render(lastFps)
         elseif not self.WatermarkVisible and loop then
             loop:Disconnect()
             loop = nil
         end
         self:SaveSettings()
     end
+    Library.WatermarkFrame = wm
 end
 
 --// SETTINGS PERSISTENCE -----------------------------------------------------------------------
@@ -1756,6 +1910,48 @@ function Library:SetClipboard(text)
     return false
 end
 
+-- RenCore relaunch: fetch the official selector loader, compile it, and only then unload
+-- this session and run it, so a network or compile failure leaves the UI untouched.
+Library.RenCoreLoaderUrl = "https://raw.githubusercontent.com/xsakyx/RobloxUILib/refs/heads/main/Loaders/RenCoreLoader"
+function Library:RelaunchRenCore(beforeRelaunch)
+    if type(loadstring) ~= "function" then
+        self:Notify({Title = "RenCore unavailable", Content = "This executor does not expose loadstring.", Type = "Error"})
+        return false, "loadstring is unavailable"
+    end
+    local ok, source = pcall(function() return game:HttpGet(self.RenCoreLoaderUrl) end)
+    if not ok or type(source) ~= "string" or source == "" then
+        self:Notify({Title = "RenCore failed to download", Content = tostring(source), Type = "Error", Duration = 6})
+        return false, source
+    end
+    if string.sub(source, 1, 3) == "\239\187\191" then source = string.sub(source, 4) end
+    local chunk, compileError = loadstring(source)
+    if not chunk then
+        self:Notify({Title = "RenCore failed to compile", Content = tostring(compileError), Type = "Error", Duration = 6})
+        return false, compileError
+    end
+    if type(beforeRelaunch) == "function" then pcall(beforeRelaunch) end
+    self:Unload()
+    task.defer(function()
+        local ran, err = pcall(chunk)
+        if not ran then warn("[RenLib] RenCore relaunch failed: " .. tostring(err)) end
+    end)
+    return true
+end
+Library.ReloadRenCore = Library.RelaunchRenCore
+
+function Library:Rejoin()
+    local TeleportService = Service("TeleportService")
+    local ok = pcall(function()
+        if #Players:GetPlayers() <= 1 then
+            TeleportService:Teleport(game.PlaceId, LocalPlayer)
+        else
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+        end
+    end)
+    if not ok then self:Notify({Title = "Rejoin failed", Content = "Teleport was refused by the server.", Type = "Error"}) end
+    return ok
+end
+
 --// WINDOW ------------------------------------------------------------------------------------
 local Window = {}
 Window.__index = Window
@@ -1817,9 +2013,11 @@ function Library:CreateWindow(options)
         Visible = true,
         Maximized = false,
     }, Window)
+    Brand:Load()
     win:_build()
     table.insert(self.Windows, win)
     self.Window = self.Window or win
+    win:_createHomeTab()
     win:_createSettingsTab()
     self._settingsReady = true
     task.defer(function()
@@ -1854,8 +2052,12 @@ function Window:_build()
 
     self.Shadow = New("ImageLabel", {
         Name = "Shadow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 6), Size = UDim2.new(1, 80, 1, 80),
-        BackgroundTransparency = 1, Image = SHADOW_IMAGE, ImageTransparency = 0.3, ScaleType = Enum.ScaleType.Slice,
-        SliceCenter = Rect.new(49, 49, 450, 450), ZIndex = 1, Theme = {ImageColor3 = "Shadow"}, Parent = host,
+        BackgroundTransparency = 1, Image = SHADOW_IMAGE, ScaleType = Enum.ScaleType.Slice,
+        SliceCenter = Rect.new(49, 49, 450, 450), ZIndex = 1,
+        -- The shadow's slice centre is solid, so it fades out as the window turns translucent;
+        -- otherwise it shows through the glass as a dark box.
+        Theme = {ImageColor3 = "Shadow", ImageTransparency = function() return math.min(1, 0.3 + Library.Transparency * 1.2) end},
+        Parent = host,
     })
 
     local main = New("Frame", {
@@ -1867,11 +2069,13 @@ function Window:_build()
     Stroke("Stroke", main, 1, 0.3)
     self.Main = main
 
-    local glow = New("Frame", {Name = "Glow", Size = UDim2.new(1, 0, 0, 220), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 1, Parent = main})
+    -- Accent wash: scales with the window and fades to nothing vertically, so there is no
+    -- hard bottom edge (the old fixed 220px band read as a box once the window was translucent).
+    local glow = New("Frame", {Name = "Glow", Size = UDim2.new(1, 0, 0.55, 0), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 1, Parent = main})
     Corner(14, glow)
     New("UIGradient", {
-        Rotation = 65,
-        Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.86), NumberSequenceKeypoint.new(0.55, 0.97), NumberSequenceKeypoint.new(1, 1)}),
+        Rotation = 90,
+        Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.88), NumberSequenceKeypoint.new(0.45, 0.96), NumberSequenceKeypoint.new(1, 1)}),
         Theme = {Color = function(t) return ColorSequence.new(t.Accent, t.Accent2) end},
         Parent = glow,
     })
@@ -1879,7 +2083,7 @@ function Window:_build()
     -- Sidebar ------------------------------------------------------------
     local sidebar = New("Frame", {
         Name = "Sidebar", Position = UDim2.fromOffset(8, 8), Size = UDim2.new(0, SIDEBAR_W, 1, -16), ZIndex = 3,
-        Theme = {BackgroundColor3 = "Sidebar", BackgroundTransparency = function() return Library.Transparency * 0.6 end},
+        Theme = {BackgroundColor3 = "Sidebar", BackgroundTransparency = SidebarAlpha},
         Parent = main,
     })
     Corner(10, sidebar)
@@ -1887,13 +2091,9 @@ function Window:_build()
     self.Sidebar = sidebar
 
     local brand = New("Frame", {Name = "Brand", Size = UDim2.new(1, 0, 0, 54), BackgroundTransparency = 1, ZIndex = 2, Parent = sidebar})
-    local logoBack = New("Frame", {Size = UDim2.fromOffset(32, 32), Position = UDim2.new(0, 13, 0.5, -16), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 3, Parent = brand})
-    Corner(9, logoBack)
-    AccentGradient(logoBack, 45)
-    self.Logo = New("ImageLabel", {
-        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(22, 22),
-        BackgroundTransparency = 1, Image = ImageId(o.Icon) or Library.Icons.Brand, ZIndex = 4, Theme = {ImageColor3 = "AccentText"}, Parent = logoBack,
-    })
+    local logoBack, logo = Brand:Slot(brand, 32, 3, ImageId(o.Icon), 9)
+    logoBack.Position = UDim2.new(0, 13, 0.5, -16)
+    self.LogoTile, self.Logo = logoBack, logo
     self.BrandTitle = Label({Text = self.Name, Position = UDim2.fromOffset(54, 10), Size = UDim2.new(1, -62, 0, 18), Weight = "Bold", TextSize = 15, ZIndex = 3, Parent = brand})
     self.BrandSub = Label({Text = o.Subtitle or ("RenLib " .. Library.Version), Position = UDim2.fromOffset(54, 28), Size = UDim2.new(1, -62, 0, 15),
         TextSize = 12, Weight = "Regular", ZIndex = 3, Theme = {TextColor3 = "SubText"}, Parent = brand})
@@ -1997,8 +2197,36 @@ function Window:_build()
     local minBtn = IconButton(cluster, Library.Icons.Minimize, 32, 4)
     minBtn.LayoutOrder = 2
     minBtn.MouseButton1Click:Connect(function() self:Minimize() end)
-    local maxBtn = IconButton(cluster, Library.Icons.Restore, 32, 4)
+    -- Maximize / restore glyph is drawn from frames: one square, or two offset squares
+    -- once maximized. No asset id to break.
+    local maxBtn, maxImg = IconButton(cluster, nil, 32, 4)
     maxBtn.LayoutOrder = 3
+    maxImg.Visible = false
+    local function glyphSquare(pos, size)
+        local sq = New("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = pos, Size = size, BackgroundTransparency = 1, ZIndex = 5, Parent = maxBtn})
+        Corner(2, sq)
+        local st = New("UIStroke", {Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Theme = {Color = "SubText"}, Parent = sq})
+        return sq, st
+    end
+    local frontSq, frontStroke = glyphSquare(UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(11, 11))
+    local backSq, backStroke = glyphSquare(UDim2.new(0.5, 2, 0.5, -2), UDim2.fromOffset(9, 9))
+    backSq.Visible = false
+    frontSq.ZIndex = 6
+    -- The front square gets a solid fill in "restore" mode so it hides the back square's corner.
+    frontSq.BackgroundTransparency = 1
+    Bind(frontSq, "BackgroundColor3", "Element")
+    self.MaxGlyph = {Front = frontSq, Back = backSq}
+    maxBtn.MouseEnter:Connect(function()
+        Tween(frontStroke, {Color = Theme.Text}, 0.15)
+        Tween(backStroke, {Color = Theme.Text}, 0.15)
+        Tween(frontSq, {BackgroundColor3 = Theme.ElementHover}, 0.15)
+    end)
+    maxBtn.MouseLeave:Connect(function()
+        Tween(frontStroke, {Color = Theme.SubText}, 0.2)
+        Tween(backStroke, {Color = Theme.SubText}, 0.2)
+        Tween(frontSq, {BackgroundColor3 = Theme.Element}, 0.2)
+    end)
+    Tooltip:Attach(maxBtn, function() return self.Maximized and "Restore size" or "Maximize" end)
     maxBtn.MouseButton1Click:Connect(function() self:SetMaximized(not self.Maximized) end)
     self.MaxButton = maxBtn
     local closeBtn = IconButton(cluster, Library.Icons.Close, 32, 4, true)
@@ -2040,6 +2268,7 @@ function Window:_build()
         d.Name = "Dot" .. i
     end
     grip.Visible = o.Resizable ~= false
+    self.Grip = grip
     grip.InputBegan:Connect(function(input)
         if not IsPress(input) or self.Maximized then return end
         local start = V2(input.Position)
@@ -2075,16 +2304,20 @@ function Window:_build()
     attachDrag(dragZone)
     attachDrag(brand)
 
-    -- Floating restore button (touch devices or on request) ------------------------
-    local mobile = New("Frame", {Name = "RenLibToggle", Position = UDim2.new(0, 16, 0.5, -26), Size = UDim2.fromOffset(52, 52), BackgroundColor3 = Color3.new(1, 1, 1),
-        ZIndex = 160, Visible = (o.MobileButton ~= false) and (Library.IsTouch or o.MobileButton == true), Parent = ScreenGui})
-    Corner(14, mobile)
-    AccentGradient(mobile, 45)
-    New("UIStroke", {Thickness = 2, Transparency = 0.6, Color = Color3.new(1, 1, 1), Parent = mobile})
+    -- Floating restore button ----------------------------------------------------------
+    -- Only shown while the window is hidden, so it never sits on top of the sidebar.
+    -- Minimizing shrinks the window into it; tapping it grows the window back out of it.
+    self.FloatEnabled = o.MobileButton ~= false
+    local mobile = New("Frame", {Name = "RenLibToggle", Position = UDim2.new(0, 16, 0.5, -26), Size = UDim2.fromOffset(52, 52), BackgroundTransparency = 1,
+        ZIndex = 160, Visible = false, Parent = ScreenGui})
     ScaleObject(mobile)
-    New("ImageLabel", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(28, 28), BackgroundTransparency = 1,
-        Image = ImageId(o.Icon) or Library.Icons.Brand, ZIndex = 161, Theme = {ImageColor3 = "AccentText"}, Parent = mobile})
-    MakeFloatingDraggable(Hitbox(mobile, 162), mobile, function() self:Toggle() end)
+    local floatTile = Brand:Slot(mobile, 52, 161, ImageId(o.Icon), 15)
+    New("UIStroke", {Thickness = 1.5, Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Theme = {Color = "Stroke"}, Parent = floatTile})
+    self.FloatPop = New("UIScale", {Scale = 1, Parent = floatTile})
+    local floatHit = Hitbox(mobile, 165)
+    floatHit.MouseEnter:Connect(function() if self.FloatPop then Tween(self.FloatPop, {Scale = 1.08}, 0.2, Enum.EasingStyle.Back) end end)
+    floatHit.MouseLeave:Connect(function() if self.FloatPop then Tween(self.FloatPop, {Scale = 1}, 0.2) end end)
+    MakeFloatingDraggable(floatHit, mobile, function() self:Toggle() end)
     self.MobileButton = mobile
 
     -- Toggle-UI keybind (native, editable in the manager) ----------------------------
@@ -2520,23 +2753,86 @@ end
 function Window:Notify(o, c, d) return Library:Notify(o, c, d) end
 
 --// VISIBILITY ----------------------------------------------------------------------------------
+-- Centre of the floating button in ScreenGui space (what a Position offset means).
+function Window:_floatCenter()
+    local b = self.MobileButton
+    if not (b and b.Parent and self.FloatEnabled) then return nil end
+    local p = b.AbsolutePosition + b.AbsoluteSize / 2 - ScreenGui.AbsolutePosition
+    return p
+end
+
+function Window:_showFloat(show)
+    local b, pop = self.MobileButton, self.FloatPop
+    if not b then return end
+    self._floatToken = (self._floatToken or 0) + 1
+    local token = self._floatToken
+    if show and self.FloatEnabled then
+        b.Visible = true
+        pop.Scale = 0.3
+        Tween(pop, {Scale = 1}, 0.4, Enum.EasingStyle.Back)
+    elseif b.Visible then
+        Tween(pop, {Scale = 0.3}, 0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        task.delay(0.16, function()
+            if self._floatToken == token then b.Visible = false; pop.Scale = 1 end
+        end)
+    end
+end
+
+function Window:SetFloatingButton(enabled)
+    self.FloatEnabled = enabled ~= false
+    if not self.Visible then self:_showFloat(self.FloatEnabled) end
+end
+
 function Window:SetVisible(visible)
     visible = visible ~= false
     if visible == self.Visible then return end
     self.Visible = visible
+    self._visToken = (self._visToken or 0) + 1
+    local token = self._visToken
+    local host, scale = self.Host, self.UIScale
     if visible then
-        self.Host.Visible = true
-        self.UIScale.Scale = Library.Scale * 0.94
-        Tween(self.UIScale, {Scale = Library.Scale}, 0.35, Enum.EasingStyle.Back)
+        local from = self._shrunkToFloat and self:_floatCenter()
+        local to = self._restorePos or host.Position
+        host.Visible = true
+        if from and not Library.ReducedMotion then
+            -- grow back out of the floating button
+            host.Position = UDim2.fromOffset(from.X, from.Y)
+            scale.Scale = Library.Scale * 0.06
+            Tween(host, {Position = to}, 0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            Tween(scale, {Scale = Library.Scale}, 0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        else
+            host.Position = to
+            scale.Scale = Library.Scale * 0.96
+            Tween(scale, {Scale = Library.Scale}, 0.28, Enum.EasingStyle.Quint)
+        end
+        self._shrunkToFloat = false
+        self:_showFloat(false)
     else
         self:ClosePopup()
         Tooltip:Hide()
-        Tween(self.UIScale, {Scale = Library.Scale * 0.94}, 0.14)
-        task.delay(0.14, function()
-            if not self.Visible then
-                self.Host.Visible = false
-                self.UIScale.Scale = Library.Scale
-            end
+        self._restorePos = host.Position
+        local target = self:_floatCenter()
+        local duration = 0.16
+        if target and not Library.ReducedMotion then
+            -- shrink into the floating button
+            duration = 0.3
+            self._shrunkToFloat = true
+            Tween(host, {Position = UDim2.fromOffset(target.X, target.Y)}, duration, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            Tween(scale, {Scale = Library.Scale * 0.06}, duration, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        else
+            self._shrunkToFloat = target ~= nil
+            Tween(scale, {Scale = Library.Scale * 0.96}, duration, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        end
+        if self.FloatEnabled then
+            task.delay(duration * 0.55, function()
+                if self._visToken == token then self:_showFloat(true) end
+            end)
+        end
+        task.delay(duration, function()
+            if self._visToken ~= token then return end
+            host.Visible = false
+            scale.Scale = Library.Scale
+            host.Position = self._restorePos
         end)
     end
 end
@@ -2549,28 +2845,42 @@ function Window:Minimize()
     if not self._minimizeHinted then
         self._minimizeHinted = true
         local key = Library._toggleBind and Keybinds.Display(Library._toggleBind.Key) or "RightShift"
-        Library:Notify({
-            Title = "Interface hidden",
-            Content = Library.IsTouch and "Tap the floating button to bring it back." or ("Press " .. key .. " to bring it back."),
-            Duration = 4,
-        })
+        local content
+        if self.FloatEnabled then
+            content = (Library.IsTouch and "Tap" or "Click") .. " the floating button" .. (Library.TouchOnly and "" or (" or press " .. key)) .. " to bring it back."
+        else
+            content = "Press " .. key .. " to bring it back."
+        end
+        Library:Notify({Title = "Interface hidden", Content = content, Duration = 4})
     end
+end
+
+function Window:_maxSize()
+    local vp = Viewport()
+    local s = math.max(Library.Scale, 0.01)
+    return UDim2.fromOffset(vp.X / s - 24, vp.Y / s - 24)
 end
 
 function Window:SetMaximized(maximized)
     maximized = maximized == true
     if maximized == self.Maximized then return end
     self:ClosePopup()
+    self.Maximized = maximized
     if maximized then
         self._restore = {Position = self.Host.Position}
-        self.Maximized = true
-        local vp = Viewport()
-        local s = math.max(Library.Scale, 0.01)
-        Tween(self.Host, {Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(vp.X / s - 24, vp.Y / s - 24)}, 0.35)
+        Tween(self.Host, {Position = UDim2.fromScale(0.5, 0.5), Size = self:_maxSize()}, 0.35)
     else
-        self.Maximized = false
         local r = self._restore or {Position = UDim2.fromScale(0.5, 0.5)}
         Tween(self.Host, {Position = r.Position, Size = UDim2.fromOffset(self.Size.X, self.Size.Y)}, 0.35)
+        task.delay(0.36, function() if not self.Maximized and self.Host.Parent then self:_clamp() end end)
+    end
+    if self.Grip then self.Grip.Visible = (not maximized) and self.Options.Resizable ~= false end
+    if self.MaxGlyph then
+        local g = self.MaxGlyph
+        g.Back.Visible = maximized
+        g.Front.Size = maximized and UDim2.fromOffset(9, 9) or UDim2.fromOffset(11, 11)
+        g.Front.Position = maximized and UDim2.new(0.5, -2, 0.5, 2) or UDim2.fromScale(0.5, 0.5)
+        g.Front.BackgroundTransparency = maximized and SurfaceAlpha() or 1
     end
 end
 
@@ -2590,7 +2900,11 @@ end
 function Window:SetSubtitle(t) self.BrandSub.Text = tostring(t) end
 function Window:SetIcon(icon)
     local id = ImageId(icon)
-    if id then self.Logo.Image = id end
+    local old = self.LogoTile
+    local tile, logo = Brand:Slot(old.Parent, 32, 3, id, 9)
+    tile.Position = old.Position
+    old:Destroy()
+    self.LogoTile, self.Logo = tile, logo
 end
 
 function Window:SetProfile(o)
@@ -2813,16 +3127,19 @@ end
 function Tab:SetBadge(text)
     if not self.Button then return end
     if not self.Badge then
-        self.Badge = New("TextLabel", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(0, 18),
-            AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = Color3.new(1, 1, 1), TextSize = 11, Weight = "Bold", ZIndex = 5,
-            Theme = {TextColor3 = "AccentText"}, Parent = self.Button})
+        -- The gradient lives on the pill frame only. (A UIGradient on a TextLabel also tints
+        -- its text, which made the badge text vanish into the pill.)
+        self.Badge = New("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(0, 18),
+            AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 5, Parent = self.Button})
         Corner(UDim.new(1, 0), self.Badge)
         AccentGradient(self.Badge)
-        Padding(self.Badge, 0, 6, 0, 6)
+        Padding(self.Badge, 0, 7, 0, 7)
+        self.BadgeText = Label({Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, TextSize = 10, Weight = "Bold",
+            TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.None, ZIndex = 6, Theme = {TextColor3 = "AccentText"}, Parent = self.Badge})
     end
     local on = text ~= nil and text ~= false and tostring(text) ~= ""
     self.Badge:SetAttribute("On", on)
-    self.Badge.Text = on and tostring(text) or ""
+    self.BadgeText.Text = on and string.upper(tostring(text)) or ""
     self.Badge.Visible = on and not self.Window.Compact
 end
 
@@ -2885,7 +3202,7 @@ function Tab:CreateSection(a)
 
     local card = New("Frame", {
         Name = o.Name or "Section", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = win:_order(), ZIndex = 2,
-        Theme = {BackgroundColor3 = "Panel", BackgroundTransparency = function() return Library.Transparency * 0.5 end}, Parent = column,
+        Theme = {BackgroundColor3 = "Panel", BackgroundTransparency = CardAlpha}, Parent = column,
     })
     Corner(10, card)
     Stroke("StrokeSoft", card)
@@ -3154,22 +3471,71 @@ local function StartRebind(window, chip, label, bind, stroke)
 end
 
 local function KeyChip(parent, z)
+    z = z or 7
     local chip = New("TextButton", {Name = "Key", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(0, 26),
-        AutomaticSize = Enum.AutomaticSize.X, ZIndex = z or 7, Theme = {BackgroundColor3 = "Field"}, Parent = parent})
+        AutomaticSize = Enum.AutomaticSize.X, ZIndex = z, Theme = {BackgroundColor3 = "Field"}, Parent = parent})
     Corner(7, chip)
     local stroke = Stroke("StrokeSoft", chip)
     Padding(chip, 0, 10, 0, 10)
+    List(chip, 6, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
     New("UISizeConstraint", {MinSize = Vector2.new(42, 0), Parent = chip})
     local label = Label({Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, TextXAlignment = Enum.TextXAlignment.Center, TextSize = 12,
-        Mono = true, TextTruncate = Enum.TextTruncate.None, ZIndex = (z or 7) + 1, Theme = {TextColor3 = "SubText"}, Parent = chip})
+        Mono = true, TextTruncate = Enum.TextTruncate.None, LayoutOrder = 1, ZIndex = z + 1, Theme = {TextColor3 = "SubText"}, Parent = chip})
     chip.MouseEnter:Connect(function() Tween(chip, {BackgroundColor3 = Theme.ElementHover}, 0.15) end)
     chip.MouseLeave:Connect(function() Tween(chip, {BackgroundColor3 = Theme.Field}, 0.2) end)
     return chip, label, stroke
 end
 
+local MODE_SHORT = {Toggle = "TGL", Hold = "HOLD", Press = "TAP", Always = "ON"}
+
 local function ModePopup(window, anchor, bind)
     window:ListPopup(anchor, {Values = Keybinds.Modes, Selected = bind.Mode, Width = 150, Searchable = false,
         OnPick = function(m) Keybinds:SetMode(bind, m) end})
+end
+
+-- Makes a key chip advertise its secondary menu: a small mode tag with a caret sits in the
+-- chip, right-click (desktop) or press-and-hold (touch) opens the mode menu, and clicking
+-- the tag opens it too. Returns a function the chip's normal click handler must call first:
+-- it returns true when the click was really the end of a long press and should be ignored.
+local function AttachModeMenu(window, chip, bind, z)
+    z = (z or chip.ZIndex) + 1
+    local tag = New("TextButton", {Name = "Mode", Size = UDim2.fromOffset(0, 16), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 2, ZIndex = z,
+        BackgroundTransparency = 0.82, Theme = {BackgroundColor3 = "Accent"}, Parent = chip})
+    Corner(4, tag)
+    Padding(tag, 0, 3, 0, 5)
+    List(tag, 2, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+    local modeText = Label({Text = MODE_SHORT[bind.Mode] or bind.Mode, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, TextSize = 9,
+        Weight = "Bold", TextTruncate = Enum.TextTruncate.None, LayoutOrder = 1, ZIndex = z + 1, Theme = {TextColor3 = "Accent"}, Parent = tag})
+    New("ImageLabel", {Size = UDim2.fromOffset(10, 10), BackgroundTransparency = 1, Image = Library.Icons.ChevronDown, LayoutOrder = 2, ZIndex = z + 1,
+        Theme = {ImageColor3 = "Accent"}, Parent = tag})
+    local function open() ModePopup(window, chip, bind) end
+    tag.MouseButton1Click:Connect(open)
+    chip.MouseButton2Click:Connect(open)
+    Keybinds:OnChanged(function() if tag.Parent then modeText.Text = MODE_SHORT[bind.Mode] or bind.Mode end end)
+
+    local held = false
+    local holdToken = 0
+    chip.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.Touch then return end
+        holdToken = holdToken + 1
+        local my = holdToken
+        task.delay(0.45, function()
+            if my == holdToken then
+                held = true
+                open()
+            end
+        end)
+    end)
+    chip.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch then holdToken = holdToken + 1 end
+    end)
+    return function()
+        if held then
+            held = false
+            return true
+        end
+        return false
+    end
 end
 
 --// BUTTON ---------------------------------------------------------------------------------------------
@@ -3315,7 +3681,7 @@ function Container:CreateToggle(o, default, cb)
         if type(ko) ~= "table" then ko = {Default = ko} end
         local chip, label, stroke = KeyChip(row, 7)
         chip.Position = UDim2.new(1, -(tw + 8), 0.5, 0)
-        self.TextFrame.Size = UDim2.new(1, -(tw + 76), 0, ROW_H)
+        self.TextFrame.Size = UDim2.new(1, -(tw + 118), 0, ROW_H)
         local control = self
         local bind
         bind = Keybinds:Register({
@@ -3331,9 +3697,14 @@ function Container:CreateToggle(o, default, cb)
         bind.State = self.Value
         label.Text = Keybinds.Display(bind.Key)
         self.Bind = bind
-        chip.MouseButton1Click:Connect(function() StartRebind(control.Window, chip, label, bind, stroke) end)
-        chip.MouseButton2Click:Connect(function() ModePopup(control.Window, chip, bind) end)
-        Tooltip:Attach(chip, function() return "Keybind · " .. bind.Mode .. (Library.TouchOnly and "" or "  (right-click to change mode)") end)
+        local wasHold = AttachModeMenu(control.Window, chip, bind)
+        chip.MouseButton1Click:Connect(function()
+            if wasHold() or control.Locked then return end
+            StartRebind(control.Window, chip, label, bind, stroke)
+        end)
+        Tooltip:Attach(chip, function()
+            return "Keybind  ·  " .. bind.Mode .. (Library.TouchOnly and "  ·  hold for options" or "  ·  click to rebind, right-click for options")
+        end)
         local flag = ko.Flag or (o.Flag and (o.Flag .. "_Keybind"))
         if flag then
             Library:RegisterOption(flag, {
@@ -3742,7 +4113,7 @@ function Container:CreateKeyPicker(o)
     o = o or {}
     local c = self:_holder("Keybind", o)
     c.Callback = o.Callback
-    local row = self:_row(c, {RightWidth = 96})
+    local row = self:_row(c, {RightWidth = 132})
     local chip, label, stroke = KeyChip(row, 7)
     local control = c
     local default = o.Default or o.CurrentKeybind or o.Key
@@ -3768,12 +4139,14 @@ function Container:CreateKeyPicker(o)
     c.Bind = bind
     c.Value = bind.Key
     label.Text = Keybinds.Display(bind.Key)
+    local wasHold = AttachModeMenu(c.Window, chip, bind)
     chip.MouseButton1Click:Connect(function()
-        if c.Locked then return end
+        if wasHold() or c.Locked then return end
         StartRebind(c.Window, chip, label, bind, stroke)
     end)
-    chip.MouseButton2Click:Connect(function() ModePopup(c.Window, chip, bind) end)
-    Tooltip:Attach(chip, function() return "Mode: " .. bind.Mode .. (Library.TouchOnly and "" or "  ·  right-click to change, Backspace clears") end)
+    Tooltip:Attach(chip, function()
+        return "Mode: " .. bind.Mode .. (Library.TouchOnly and "  ·  hold for options" or "  ·  click to rebind, right-click for options, Backspace clears")
+    end)
 
     function c:Set(k) Keybinds:SetKey(bind, k, false); return self end
     function c:Get() return bind.Key end
@@ -4183,6 +4556,53 @@ function Container:CreateMetric(o)
     function c:SetDetail(d) self.DetailLabel.Text = tostring(d); self.DetailLabel.Visible = self.DetailLabel.Text ~= "" end
     return self:_register(c)
 end
+
+-- Grid of small stat tiles. Items = {{Name, Value, Detail}}; update with :Set(name, value, detail).
+function Container:CreateStats(o)
+    o = o or {}
+    local c = self:_holder("Stats", {Name = o.Name or "Stats", Tooltip = o.Tooltip})
+    local cols = math.max(1, math.floor(tonumber(o.Columns) or 2))
+    local grid = New("Frame", {Name = "Row", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 1,
+        ZIndex = 2, Parent = c.Holder})
+    New("UIGridLayout", {CellSize = UDim2.new(1 / cols, -math.floor(6 * (cols - 1) / cols + 0.5), 0, o.TileHeight or 64), CellPadding = UDim2.fromOffset(6, 6),
+        SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid})
+    c.Row = grid
+    c.Tiles = {}
+    function c:Add(item)
+        item = item or {}
+        local name = tostring(item.Name or ("Stat " .. (#grid:GetChildren())))
+        local tile = New("Frame", {Name = name, LayoutOrder = #grid:GetChildren(), ZIndex = 3, Theme = {BackgroundColor3 = "Element"}, Parent = grid})
+        Corner(8, tile)
+        Stroke("StrokeSoft", tile)
+        Padding(tile, 9, 11, 9, 11)
+        local title = Label({Text = string.upper(name), Size = UDim2.new(1, 0, 0, 13), TextSize = 10, Weight = "Bold", ZIndex = 4, Theme = {TextColor3 = "Muted"}, Parent = tile})
+        local value = Label({Text = tostring(item.Value == nil and "—" or item.Value), Position = UDim2.fromOffset(0, 15), Size = UDim2.new(1, 0, 0, 24),
+            TextSize = 20, Weight = "Bold", ZIndex = 4, Parent = tile})
+        local detail = Label({Text = tostring(item.Detail or ""), AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 13),
+            TextSize = 11, Weight = "Regular", ZIndex = 4, Theme = {TextColor3 = "SubText"}, Parent = tile})
+        detail.Visible = detail.Text ~= ""
+        self.Tiles[name] = {Frame = tile, Title = title, Value = value, Detail = detail}
+        return self
+    end
+    function c:Set(name, v, d)
+        local t = self.Tiles[tostring(name)]
+        if not t then return self end
+        if v ~= nil then t.Value.Text = tostring(v) end
+        if d ~= nil then
+            t.Detail.Text = tostring(d)
+            t.Detail.Visible = t.Detail.Text ~= ""
+        end
+        return self
+    end
+    function c:SetColor(name, color)
+        local t = self.Tiles[tostring(name)]
+        if t then t.Value.TextColor3 = color end
+        return self
+    end
+    for _, item in ipairs(o.Items or {}) do c:Add(item) end
+    return self:_register(c)
+end
+Container.CreateStatGrid = Container.CreateStats
 
 function Container:CreateProgressBar(o)
     o = o or {}
@@ -4622,28 +5042,51 @@ Container.CreateConsole = Container.CreateLogConsole
 
 function Container:CreateSkeleton(o)
     o = o or {}
+    -- Fixed geometry (no AutomaticSize): an avatar dot plus text lines. Earlier builds let
+    -- the bars size against an auto-sized parent, which could balloon into one huge pill.
     local c = self:_holder("Skeleton", {Name = o.Name or "Loading"})
-    local row = New("Frame", {Name = "Row", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1, ZIndex = 2,
+    local lines = math.clamp(math.floor(tonumber(o.Lines) or 3), 1, 6)
+    local height = 16 + 14 + (lines - 1) * 16 + 14
+    local row = New("Frame", {Name = "Row", Size = UDim2.new(1, 0, 0, math.max(height, 58)), LayoutOrder = 1, ZIndex = 2, ClipsDescendants = true,
         Theme = {BackgroundColor3 = "Element"}, Parent = c.Holder})
     Corner(8, row)
     Stroke("StrokeSoft", row)
-    Padding(row, 12, 12, 12, 12)
-    List(row, 8)
     c.Row = row
-    for i = 1, o.Lines or 3 do
-        local bar = New("Frame", {Size = UDim2.new(i == 1 and 0.45 or (i % 2 == 0 and 0.9 or 0.7), 0, i == 1 and 14 or 10), LayoutOrder = i, ZIndex = 3,
-            Theme = {BackgroundColor3 = "Field"}, Parent = row})
-        Corner(UDim.new(1, 0), bar)
+    local tweens = {}
+    local function shimmer(frame)
         local g = New("UIGradient", {
-            Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(1, 0)}),
-            Offset = Vector2.new(-1, 0), Parent = bar,
+            Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, 0.6), NumberSequenceKeypoint.new(1, 0)}),
+            Offset = Vector2.new(-1, 0), Parent = frame,
         })
         if not Library.ReducedMotion then
             local t = TweenService:Create(g, TweenInfo.new(1.3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1), {Offset = Vector2.new(1, 0)})
             t:Play()
-            bar.Destroying:Connect(function() t:Cancel() end)
+            tweens[#tweens + 1] = t
         end
     end
+    local avatar = New("Frame", {Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(30, 30), ZIndex = 3, BackgroundColor3 = Color3.new(1, 1, 1), Parent = row})
+    Bind(avatar, "BackgroundColor3", "Field")
+    Corner(UDim.new(1, 0), avatar)
+    shimmer(avatar)
+    local widths = {0.42, 0.78, 0.6, 0.7, 0.5, 0.66}
+    for i = 1, lines do
+        local h = i == 1 and 12 or 9
+        local y = 16 + (i == 1 and 0 or (14 + (i - 2) * 16 + 4))
+        local bar = New("Frame", {Position = UDim2.fromOffset(56, y), Size = UDim2.new(widths[i], -56, 0, h), ZIndex = 3, BackgroundColor3 = Color3.new(1, 1, 1), Parent = row})
+        Bind(bar, "BackgroundColor3", "Field")
+        Corner(UDim.new(1, 0), bar)
+        shimmer(bar)
+    end
+    row.Destroying:Connect(function() for _, t in ipairs(tweens) do t:Cancel() end end)
+    -- Hide the placeholder once real content is ready.
+    function c:SetLoaded(loaded)
+        self:SetVisible(loaded ~= true)
+        for _, t in ipairs(tweens) do
+            if loaded then t:Pause() elseif not Library.ReducedMotion then t:Play() end
+        end
+        return self
+    end
+    function c:Finish() return self:SetLoaded(true) end
     return c
 end
 
@@ -4668,8 +5111,17 @@ end
 --// DASHBOARD -----------------------------------------------------------------------------------------------------
 function Window:CreateDashboard(o)
     o = o or {}
+    -- A dashboard named like the native Home tab extends it instead of adding a second Home.
+    if self.HomeDash and (o.Name == nil or o.Name == self.HomeTab.Name) then
+        local dash = self.HomeDash
+        if o.Greeting then dash:SetGreeting(o.Greeting) end
+        if o.Subtitle then dash:SetSubtitle(o.Subtitle) end
+        for _, card in ipairs(o.Cards or {}) do dash:AddCard(card) end
+        return dash
+    end
     local tab = self:CreateTab({Name = o.Name or "Home", Icon = o.Icon or Library.Icons.Home, Description = o.Description})
-    local hero = New("Frame", {Name = "Hero", Size = UDim2.new(1, 0, 0, 112), LayoutOrder = 0, ZIndex = 2, Theme = {BackgroundColor3 = "Panel"}, Parent = tab.Full})
+    local hero = New("Frame", {Name = "Hero", Size = UDim2.new(1, 0, 0, 112), LayoutOrder = 0, ZIndex = 2,
+        Theme = {BackgroundColor3 = "Panel", BackgroundTransparency = CardAlpha}, Parent = tab.Full})
     Corner(12, hero)
     Stroke("StrokeSoft", hero)
     local wash = New("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 2, Parent = hero})
@@ -4698,6 +5150,193 @@ function Window:CreateDashboard(o)
     end
     for _, card in ipairs(o.Cards or {}) do dash:AddCard(card) end
     return dash
+end
+
+--// NATIVE HOME TAB ---------------------------------------------------------------------------------------------
+-- Every window opens on a native Home: greeting, live session stats, quick actions (with
+-- Reload RenCore), server info and tips. Disable with CreateWindow({Home = false}).
+local function Greeting()
+    local hour = tonumber(os.date("%H")) or 12
+    if hour < 5 then return "Good night" elseif hour < 12 then return "Good morning" elseif hour < 18 then return "Good afternoon" end
+    return "Good evening"
+end
+
+local function FormatDuration(seconds)
+    seconds = math.floor(seconds)
+    local h, m, s = math.floor(seconds / 3600), math.floor(seconds % 3600 / 60), seconds % 60
+    if h > 0 then return string.format("%d:%02d:%02d", h, m, s) end
+    return string.format("%d:%02d", m, s)
+end
+
+function Window:_createHomeTab()
+    local o = self.Options
+    if o.Home == false or o.NativeHome == false then return end
+    local win = self
+    local tab = self:CreateTab({Name = o.HomeName or "Home", Icon = Library.Icons.Home, Description = "Session overview and quick actions"})
+    tab.Native = true
+    self.HomeTab = tab
+    local started = os.clock()
+
+    -- Hero -------------------------------------------------------------------------------
+    local hero = New("Frame", {Name = "Hero", Size = UDim2.new(1, 0, 0, 120), LayoutOrder = 0, ZIndex = 2, ClipsDescendants = true,
+        Theme = {BackgroundColor3 = "Panel", BackgroundTransparency = CardAlpha}, Parent = tab.Full})
+    Corner(12, hero)
+    Stroke("StrokeSoft", hero)
+    local wash = New("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 2, Parent = hero})
+    Corner(12, wash)
+    New("UIGradient", {
+        Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(0.65, 0.96), NumberSequenceKeypoint.new(1, 1)}),
+        Theme = {Color = function(t) return ColorSequence.new(t.Accent, t.Accent2) end}, Parent = wash,
+    })
+    local avatar = New("ImageLabel", {Size = UDim2.fromOffset(68, 68), Position = UDim2.new(0, 22, 0.5, -34), ZIndex = 3,
+        Image = "rbxthumb://type=AvatarHeadShot&id=" .. LocalPlayer.UserId .. "&w=150&h=150", Theme = {BackgroundColor3 = "Element"}, Parent = hero})
+    Corner(UDim.new(1, 0), avatar)
+    Stroke("Accent", avatar, 2, 0.15)
+    local textBox = New("Frame", {Position = UDim2.fromOffset(108, 0), Size = UDim2.new(1, -128, 1, 0), BackgroundTransparency = 1, ZIndex = 3, Parent = hero})
+    local greeting = Label({Text = Greeting() .. ", " .. LocalPlayer.DisplayName, Position = UDim2.fromOffset(0, 26), Size = UDim2.new(1, 0, 0, 28),
+        Weight = "Bold", TextSize = 22, ZIndex = 3, Parent = textBox})
+    local subtitle = Label({Text = "Loading game info...", Position = UDim2.fromOffset(0, 56), Size = UDim2.new(1, 0, 0, 17), TextSize = 13, Weight = "Regular",
+        ZIndex = 3, Theme = {TextColor3 = "SubText"}, Parent = textBox})
+    local chips = New("Frame", {Position = UDim2.fromOffset(0, 80), Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, ZIndex = 3, Parent = textBox})
+    List(chips, 6, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+    local function chip(text, order, dotToken)
+        local f = New("Frame", {Size = UDim2.fromOffset(0, 20), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = order, ZIndex = 4,
+            Theme = {BackgroundColor3 = "Element"}, Parent = chips})
+        Corner(UDim.new(1, 0), f)
+        Stroke("StrokeSoft", f)
+        Padding(f, 0, 9, 0, dotToken and 7 or 9)
+        List(f, 5, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+        if dotToken then
+            local d = New("Frame", {Size = UDim2.fromOffset(6, 6), LayoutOrder = 1, ZIndex = 5, Theme = {BackgroundColor3 = dotToken}, Parent = f})
+            Corner(UDim.new(1, 0), d)
+        end
+        local l = Label({Text = text, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, TextSize = 11, Weight = "SemiBold",
+            TextTruncate = Enum.TextTruncate.None, LayoutOrder = 2, ZIndex = 5, Theme = {TextColor3 = "SubText"}, Parent = f})
+        return l
+    end
+    local playersChip = chip(#Players:GetPlayers() .. " in server", 1, "Success")
+    chip(Library:GetExecutor(), 2)
+    chip("RenLib " .. Library.Version, 3)
+
+    local reloadHero = ActionButton({Text = "Reload RenCore", Primary = true, Height = 34, AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -20, 0.5, 0), ZIndex = 4, Parent = hero})
+    local function confirmReload()
+        win:Dialog({
+            Title = "Reload RenCore?",
+            Content = "This interface unloads, then the official RenCore selector starts again. Unsaved changes to configs are lost.",
+            Actions = {{Name = "Cancel"}, {Name = "Reload", Primary = true, Callback = function() Library:RelaunchRenCore(o.BeforeRelaunch) end}},
+        })
+    end
+    reloadHero.MouseButton1Click:Connect(confirmReload)
+    -- Keep the hero text clear of the button; on narrow windows the button folds away
+    -- (Quick actions below still has it).
+    local function fitHero()
+        local s = math.max(Library.Scale, 0.01)
+        local wide = hero.AbsoluteSize.X / s >= 600
+        reloadHero.Visible = wide
+        textBox.Size = UDim2.new(1, wide and -(128 + reloadHero.AbsoluteSize.X / s + 16) or -128, 1, 0)
+    end
+    hero:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitHero)
+    task.defer(fitHero)
+
+    task.spawn(function()
+        local name
+        pcall(function() name = Service("MarketplaceService"):GetProductInfo(game.PlaceId).Name end)
+        if hero.Parent then subtitle.Text = (name or "Unknown experience") .. "  ·  place " .. tostring(game.PlaceId) end
+    end)
+
+    -- Session stats ------------------------------------------------------------------------
+    local session = tab:CreateSection({Name = "Session", Side = "Left", Icon = Library.Icons.Dashboard})
+    local stats = session:CreateStats({Columns = 2, Items = {
+        {Name = "Players", Value = #Players:GetPlayers(), Detail = "In this server"},
+        {Name = "Frame rate", Value = "--", Detail = "Frames per second"},
+        {Name = "Ping", Value = "--", Detail = "Round trip"},
+        {Name = "Session", Value = "0:00", Detail = "Since RenLib loaded"},
+    }})
+
+    -- Quick actions --------------------------------------------------------------------------
+    local actions = tab:CreateSection({Name = "Quick actions", Side = "Right", Icon = Library.Icons.Play})
+    actions:CreateButton({Name = "Reload RenCore", Description = "Unload this hub and reopen the RenCore selector", Primary = true, Icon = Library.Icons.Restore,
+        Callback = confirmReload})
+    actions:CreateButton({Name = "Rejoin server", Description = "Reconnect to this same server", Confirm = "Click again to rejoin",
+        Callback = function() Library:Rejoin() end})
+    actions:CreateButton({Name = "Copy server ID", Description = "JobId, for joining friends or bug reports", Callback = function()
+        local ok = Library:SetClipboard(game.JobId)
+        Library:Notify({Title = ok and "Copied" or "Clipboard unavailable", Content = ok and "Server ID is on your clipboard." or game.JobId,
+            Type = ok and "Success" or "Warning", Duration = 3})
+    end})
+    actions:CreateButton({Name = "Keybind manager", Description = "Rebind, pin and reset every shortcut", Icon = Library.Icons.Edit,
+        Callback = function() Keybinds:Show(win) end})
+    actions:CreateButton({Name = "Interface settings", Description = "Themes, scale, overlays and configs", Icon = Library.Icons.Settings,
+        Callback = function() if win.SettingsTab then win:SelectTab(win.SettingsTab) end end})
+
+    -- Server info --------------------------------------------------------------------------------
+    local server = tab:CreateSection({Name = "Server", Side = "Left", Icon = Library.Icons.Layers})
+    local info = server:CreateTable({Name = "Details", Height = 5 * 28 + 30, Columns = {{Name = "Field", Key = "K"}, {Name = "Value", Key = "V", Mono = true}}})
+    local function serverRows()
+        local job = tostring(game.JobId)
+        info:SetRows({
+            {K = "Place ID", V = tostring(game.PlaceId)},
+            {K = "Server", V = job ~= "" and (string.sub(job, 1, 8) .. "...") or "Studio"},
+            {K = "Server age", V = FormatDuration(workspace.DistributedGameTime)},
+            {K = "Executor", V = Library:GetExecutor()},
+            {K = "Library", V = "RenLib " .. Library.Version .. " " .. Library.Codename},
+        })
+    end
+    serverRows()
+
+    -- Tips -------------------------------------------------------------------------------------------
+    local tips = tab:CreateSection({Name = "Tips", Side = "Right", Icon = Library.Icons.Bell})
+    local key = Library._toggleBind and Keybinds.Display(Library._toggleBind.Key) or "RightShift"
+    tips:CreateParagraph({Title = "Getting around", Content = table.concat({
+        "•  " .. (Library.TouchOnly and "Use the minimize button; the floating logo brings the hub back." or ("Press " .. key .. " to hide or show the hub.")),
+        "•  " .. (Library.TouchOnly and "Search finds any option across every tab." or "Ctrl+F searches every option across every tab."),
+        "•  Key chips with a small mode tag have options: " .. (Library.TouchOnly and "press and hold them." or "right-click them."),
+        "•  Save your setup in Settings › Configs and mark it to autoload.",
+    }, "\n")})
+
+    -- Live values: one Heartbeat counter, text only refreshed once per second while Home is on screen.
+    local frames, elapsed, serverTick = 0, 0, 0
+    Connect(RunService.Heartbeat, function(dt)
+        frames = frames + 1
+        elapsed = elapsed + dt
+        if elapsed < 1 then return end
+        local fps = math.floor(frames / elapsed + 0.5)
+        frames, elapsed = 0, 0
+        if not (win.Visible and win.ActiveTab == tab and hero.Parent) then return end
+        local ping = 0
+        pcall(function() ping = math.floor(LocalPlayer:GetNetworkPing() * 1000) end)
+        stats:Set("Frame rate", fps)
+        stats:SetColor("Frame rate", (fps >= 50 and Theme.Text) or (fps >= 30 and Theme.Warning) or Theme.Error)
+        stats:Set("Ping", ping .. " ms")
+        stats:Set("Session", FormatDuration(os.clock() - started))
+        serverTick = serverTick + 1
+        if serverTick >= 10 then serverTick = 0; serverRows() end
+    end)
+    local function playersChanged()
+        task.defer(function()
+            if not hero.Parent then return end
+            local n = #Players:GetPlayers()
+            playersChip.Text = n .. " in server"
+            stats:Set("Players", n)
+        end)
+    end
+    Connect(Players.PlayerAdded, playersChanged)
+    Connect(Players.PlayerRemoving, playersChanged)
+
+    -- Dashboard API on top of the native Home --------------------------------------------------------
+    local dash = {Tab = tab, Hero = hero, Cards = {}, Stats = stats}
+    function dash:SetGreeting(t) greeting.Text = tostring(t) end
+    function dash:SetSubtitle(t) subtitle.Text = tostring(t) end
+    function dash:AddCard(card)
+        card = card or {}
+        local section = tab:CreateSection({Name = card.Name or "Card", Side = card.Side or "Auto", Icon = card.Icon, Description = card.Description})
+        for _, m in ipairs(card.Metrics or {}) do section:CreateMetric(m) end
+        table.insert(self.Cards, section)
+        return section
+    end
+    self.HomeDash = dash
+    return tab
 end
 
 --// NATIVE BIND ROW (used by settings) ------------------------------------------------------------------------
@@ -4842,15 +5481,57 @@ function Window:_createSettingsTab()
     end
     local win = self
     local tab = self:CreateTab({Name = "Settings", Icon = Library.Icons.Settings, System = true, NoButton = true,
-        Description = "Appearance, keybinds, configs and system"})
+        Description = "Look, interface, configs and system"})
     self.SettingsTab = tab
 
-    -- Appearance -------------------------------------------------------------
-    local look = tab:CreateSection({Name = "Appearance", Side = "Left", Icon = Library.Icons.Palette})
+    -- Page switcher: four short pages instead of one long wall of options. -------------------
+    local PAGES = {"Appearance", "Interface", "Configs", "About"}
+    local groups, labels = {}, {}
+    local currentPage
+    local nav = New("Frame", {Name = "SettingsNav", Size = UDim2.new(1, 0, 0, 38), LayoutOrder = 0, ZIndex = 2, Theme = {BackgroundColor3 = "Field"}, Parent = tab.Full})
+    Corner(10, nav)
+    Stroke("StrokeSoft", nav)
+    local highlight = New("Frame", {Size = UDim2.new(1 / #PAGES, -6, 1, -6), Position = UDim2.fromOffset(3, 3), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 3, Parent = nav})
+    Corner(8, highlight)
+    AccentGradient(highlight)
+    local function selectPage(page, instant)
+        currentPage = page
+        local index = table.find(PAGES, page) or 1
+        Tween(highlight, {Position = UDim2.new((index - 1) / #PAGES, 3, 0, 3)}, instant and 0 or 0.3)
+        for name, l in pairs(labels) do l.TextColor3 = (name == page) and Theme.AccentText or Theme.SubText end
+        for name, cards in pairs(groups) do
+            for _, card in ipairs(cards) do card.Visible = name == page end
+        end
+        tab.Page.CanvasPosition = Vector2.zero
+    end
+    for i, page in ipairs(PAGES) do
+        local b = New("TextButton", {Position = UDim2.fromScale((i - 1) / #PAGES, 0), Size = UDim2.fromScale(1 / #PAGES, 1), BackgroundTransparency = 1, ZIndex = 4, Parent = nav})
+        labels[page] = Label({Text = page, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextSize = 13, Weight = "SemiBold",
+            ZIndex = 5, Theme = {}, Parent = b})
+        b.MouseButton1Click:Connect(function() selectPage(page) end)
+    end
+    Library:OnThemeChanged(function() if currentPage then selectPage(currentPage, true) end end)
+
+    local function section(page, opts)
+        local s = tab:CreateSection(opts)
+        groups[page] = groups[page] or {}
+        table.insert(groups[page], s.Card)
+        -- search results inside settings switch to the right page first
+        function s:_reveal()
+            if currentPage ~= page then selectPage(page, true) end
+            Section._reveal(self)
+        end
+        return s
+    end
+
+    ---------------------------------------------------------------------------------------------
+    -- APPEARANCE
+    ---------------------------------------------------------------------------------------------
+    local look = section("Appearance", {Name = "Theme", Side = "Left", Icon = Library.Icons.Palette})
     do
         local holder = New("Frame", {Name = "Themes", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
             LayoutOrder = self:_order(), ZIndex = 2, Parent = look.Content})
-        New("UIGridLayout", {CellSize = UDim2.new(1 / 3, -4, 0, 52), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = holder})
+        New("UIGridLayout", {CellSize = UDim2.new(1 / 3, -4, 0, 48), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = holder})
         local cards = {}
         local function paint()
             for name, card in pairs(cards) do
@@ -4866,11 +5547,9 @@ function Window:_createSettingsTab()
             local st = New("UIStroke", {ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = t.Stroke, Parent = card})
             Label({Text = name, Position = UDim2.fromOffset(9, 7), Size = UDim2.new(1, -18, 0, 16), TextSize = 12, Weight = "Bold", ZIndex = 4,
                 Theme = {}, TextColor3 = t.Text, Parent = card})
-            local bar = New("Frame", {Position = UDim2.new(0, 9, 1, -16), Size = UDim2.new(1, -18, 0, 6), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 4, Parent = card})
+            local bar = New("Frame", {Position = UDim2.new(0, 9, 1, -15), Size = UDim2.new(1, -18, 0, 5), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 4, Parent = card})
             Corner(UDim.new(1, 0), bar)
             New("UIGradient", {Color = ColorSequence.new(t.Accent, t.Accent2), Parent = bar})
-            local bg = New("Frame", {Position = UDim2.new(0, 9, 1, -16), Size = UDim2.new(0.35, 0, 0, 6), BackgroundColor3 = t.Background, ZIndex = 5, Parent = card})
-            Corner(UDim.new(1, 0), bg)
             cards[name] = {Stroke = st, Base = t.Stroke}
             card.MouseButton1Click:Connect(function()
                 Library.AccentOverride = nil
@@ -4879,106 +5558,158 @@ function Window:_createSettingsTab()
         end
         paint()
         Library:OnThemeChanged(paint)
-        self:_index({Name = "Theme", Description = "Presets", Section = "Appearance", Tab = tab, Holder = holder, Kind = "Theme", Reveal = function() look:_reveal() end})
+        self:_index({Name = "Theme", Description = "Presets", Section = "Theme", Tab = tab, Holder = holder, Kind = "Theme", Reveal = function() look:_reveal() end})
     end
     local applyAccent = Throttle(0.08, function(color) Library:SetAccent(color) end)
-    local accentPicker = look:CreateColorPicker({Name = "Accent color", Description = "Overrides the theme accent", Default = Theme.Accent,
+    local accentPicker = look:CreateColorPicker({Name = "Accent color", Description = "Overrides the theme's accent", Default = Theme.Accent,
         Callback = function(color) applyAccent(color) end})
     Library:OnThemeChanged(function() accentPicker:Set(Theme.Accent, nil, true) end)
-    look:CreateButton({Name = "Reset accent", Description = "Use the preset's own accent again", Icon = Library.Icons.Restore, Callback = function()
+    look:CreateButton({Name = "Reset accent", Icon = Library.Icons.Restore, Callback = function()
         Library:SetAccent(nil)
         accentPicker:Set(Theme.Accent, nil, true)
     end})
+
+    local windowSec = section("Appearance", {Name = "Window", Side = "Right", Icon = Library.Icons.Glass})
     local applyTransparency = Throttle(0.06, function(v) Library:SetTransparency(v / 100) end)
-    look:CreateSlider({Name = "Window transparency", Min = 0, Max = 60, Step = 1, Suffix = "%", Default = math.floor(Library.Transparency * 100 + 0.5),
+    windowSec:CreateSlider({Name = "Transparency", Min = 0, Max = 60, Step = 1, Suffix = "%", Default = math.floor(Library.Transparency * 100 + 0.5),
         Callback = function(v) applyTransparency(v) end})
-    look:CreateDropdown({Name = "Font", Values = Library.FontOrder, Default = Library.FontName, Callback = function(v) Library:SetFont(v) end})
-    look:CreateSlider({Name = "Interface scale", Description = Library.AutoScale and "Multiplies the automatic device scale" or nil, Min = 50, Max = 160, Step = 5,
-        Suffix = "%", Default = math.floor(Library.UserScale * 100 + 0.5), CallbackMode = "Release", Callback = function(v) Library:SetScale(v) end})
-    look:CreateToggle({Name = "Automatic device scaling", Description = "Shrinks the interface to fit phones and small screens", Default = Library.AutoScale,
+    windowSec:CreateSlider({Name = "Interface scale", Min = 50, Max = 160, Step = 5, Suffix = "%", Default = math.floor(Library.UserScale * 100 + 0.5),
+        CallbackMode = "Release", Callback = function(v) Library:SetScale(v) end})
+    windowSec:CreateDropdown({Name = "Font", Values = Library.FontOrder, Default = Library.FontName, Callback = function(v) Library:SetFont(v) end})
+    windowSec:CreateToggle({Name = "Fit to small screens", Description = "Shrinks the hub on phones and small windows", Default = Library.AutoScale,
         Callback = function(v) Library:SetAutoScale(v) end})
-    look:CreateToggle({Name = "Reduced motion", Default = Library.ReducedMotion, Callback = function(v) Library:SetReducedMotion(v) end})
-    look:CreateToggle({Name = "Compact sidebar", Default = self.Compact, Callback = function(v) win:SetSidebarCompact(v) end})
+    windowSec:CreateToggle({Name = "Compact sidebar", Default = self.Compact, Callback = function(v) win:SetSidebarCompact(v) end})
+    windowSec:CreateToggle({Name = "Reduced motion", Default = Library.ReducedMotion, Callback = function(v) Library:SetReducedMotion(v) end})
 
-    -- Interface + keybinds ---------------------------------------------------------
-    local ui = tab:CreateSection({Name = "Interface & keybinds", Side = "Right", Icon = Library.Icons.Layers})
+    ---------------------------------------------------------------------------------------------
+    -- INTERFACE
+    ---------------------------------------------------------------------------------------------
+    local keys = section("Interface", {Name = "Keybinds", Side = "Left", Icon = Library.Icons.Edit})
     if Library._toggleBind then
-        ui:CreateBindRow(Library._toggleBind, {Name = "Toggle interface", Description = "Shows or hides every RenLib window"})
+        keys:CreateBindRow(Library._toggleBind, {Name = "Show / hide key", Description = "Opens and closes the hub"})
     end
-    ui:CreateButton({Name = "Open keybind manager", Description = "Review, rebind, pin and reset every shortcut", Primary = true, Icon = Library.Icons.Edit,
+    keys:CreateButton({Name = "Keybind manager", Description = "Rebind, pin and reset every shortcut", Primary = true, Icon = Library.Icons.Edit,
         Callback = function() Keybinds:Show(win) end})
-    ui:CreateToggle({Name = "Keybind list overlay", Description = "Floating list of bound keys and their state", Default = Keybinds.HUDVisible,
+    keys:CreateToggle({Name = "Keybind list on screen", Description = "Small overlay with every bound key and its state", Default = Keybinds.HUDVisible,
         Callback = function(v) Keybinds:SetHUDVisible(v) end})
-    ui:CreateToggle({Name = "Watermark", Description = "FPS, ping and time in a draggable pill", Default = Library.WatermarkVisible == true,
+
+    local overlays = section("Interface", {Name = "Overlays", Side = "Right", Icon = Library.Icons.Layers})
+    overlays:CreateToggle({Name = "Watermark", Description = "FPS, ping and clock in a draggable pill", Default = Library.WatermarkVisible == true,
         Callback = function(v) Library:SetWatermarkVisible(v) end})
-    ui:CreateToggle({Name = "Floating toggle button", Description = "Draggable button to reopen the interface", Default = self.MobileButton.Visible,
-        Callback = function(v) win.MobileButton.Visible = v end})
-    ui:CreateDropdown({Name = "Notification side", Values = {"Right", "Left"}, Default = Library.NotifySide, Callback = function(v) Library:SetNotificationSide(v) end})
-    ui:CreateButton({Name = "Test notification", Icon = Library.Icons.Bell, Callback = function()
-        Library:Notify({Title = "Looking good", Content = "Notifications follow your theme, stack, and can carry actions.", Type = "Success", Duration = 5,
-            Actions = {{Name = "Nice"}}})
+    overlays:CreateToggle({Name = "Floating logo", Description = "Appears while the hub is hidden; tap it to reopen", Default = self.FloatEnabled,
+        Callback = function(v) win:SetFloatingButton(v) end})
+    overlays:CreateSegmented({Name = "Notifications", Values = {"Left", "Right"}, Default = Library.NotifySide,
+        Callback = function(v) Library:SetNotificationSide(v) end})
+    overlays:CreateButton({Name = "Send a test notification", Icon = Library.Icons.Bell, Callback = function()
+        Library:Notify({Title = "Looking good", Content = "Notifications follow your theme and stack neatly.", Type = "Success", Duration = 4})
     end})
 
-    -- Configs --------------------------------------------------------------------------
-    local cfg = tab:CreateSection({Name = "Configs", Side = "Left", Icon = Library.Icons.Dashboard})
-    local nameInput = cfg:CreateInput({Name = "Config name", Placeholder = "e.g. legit"})
-    local list
-    local status
-    local function refreshStatus()
+    ---------------------------------------------------------------------------------------------
+    -- CONFIGS: pick a config on the left, act on it; create new ones on the right.
+    ---------------------------------------------------------------------------------------------
+    local saved = section("Configs", {Name = "Saved configs", Side = "Left", Icon = Library.Icons.Dashboard})
+    local create = section("Configs", {Name = "New config", Side = "Right", Icon = Library.Icons.Check})
+    local list, loadBtn, overwriteBtn, autoToggle, deleteBtn
+    local actionControls = {}
+
+    local function selected() return list and list:Get() end
+    local function syncActions()
+        local sel = selected()
+        for _, ctrl in ipairs(actionControls) do ctrl:SetLocked(sel == nil, "pick a config above") end
+        if autoToggle then autoToggle:Set(sel ~= nil and Library:GetAutoloadConfigName() == sel, true) end
+    end
+    local function refresh(select)
         local auto = Library:GetAutoloadConfigName()
-        status:Set("Autoload: " .. (auto or "none") .. "   ·   Storage: " .. (Storage.Persistent and "files" or "memory (this session)"))
+        local items = {}
+        for _, name in ipairs(Library:GetConfigList()) do
+            items[#items + 1] = {Label = name, Value = name, Description = (name == auto) and "Loads on startup" or "Saved config"}
+        end
+        local keep = select or selected()
+        list:SetItems(items)
+        if keep and table.find(Library:GetConfigList(), keep) then list:Set(keep) else list:Set(nil) end
+        syncActions()
     end
-    local function refreshList(select)
-        local names = Library:GetConfigList()
-        list:Refresh(names, select or true)
-    end
-    local function target()
-        local typed = CleanName(nameInput:Get())
-        return typed or list:Get()
-    end
-    list = cfg:CreateDropdown({Name = "Saved configs", Values = Library:GetConfigList(), AllowNone = true, Placeholder = "None saved"})
-    cfg:CreateButton({Name = "Save config", Description = "Creates or overwrites the named config", Icon = Library.Icons.Check, Callback = function()
-        local name = target()
-        if not name then return Library:Notify({Title = "Config", Content = "Type a name or pick a config first.", Type = "Warning"}) end
-        local ok, err = Library:SaveConfig(name)
-        Library:Notify({Title = ok and "Config saved" or "Save failed", Content = ok and name or err, Type = ok and "Success" or "Error", Duration = 3})
-        refreshList(name)
-    end})
-    cfg:CreateButton({Name = "Load config", Icon = Library.Icons.Play, Callback = function()
-        local name = list:Get() or target()
+
+    list = saved:CreateList({Name = "Your configs", Height = 150, EmptyText = "No configs yet. Create one on the right.", Callback = function() syncActions() end})
+    loadBtn = saved:CreateButton({Name = "Load", Description = "Apply the selected config", Primary = true, Icon = Library.Icons.Play, Callback = function()
+        local name = selected()
         if not name then return end
         local ok, err = Library:LoadConfig(name)
-        Library:Notify({Title = ok and "Config loaded" or "Load failed", Content = ok and name or err, Type = ok and "Success" or "Error", Duration = 3})
+        Library:Notify({Title = ok and "Config loaded" or "Load failed", Content = ok and name or tostring(err), Type = ok and "Success" or "Error", Duration = 3})
     end})
-    cfg:CreateButton({Name = "Set as autoload", Description = "Loaded automatically next time", Icon = Library.Icons.Restore, Callback = function()
-        local name = list:Get() or target()
+    overwriteBtn = saved:CreateButton({Name = "Overwrite with current settings", Confirm = "Click again to overwrite", Icon = Library.Icons.Check, Callback = function()
+        local name = selected()
         if not name then return end
-        Library:SetAutoloadConfig(name)
-        refreshStatus()
+        local ok, err = Library:SaveConfig(name)
+        Library:Notify({Title = ok and "Config updated" or "Save failed", Content = ok and name or tostring(err), Type = ok and "Success" or "Error", Duration = 3})
     end})
-    cfg:CreateButton({Name = "Clear autoload", Icon = Library.Icons.Close, Callback = function()
-        Library:ClearAutoloadConfig()
-        refreshStatus()
+    autoToggle = saved:CreateToggle({Name = "Load on startup", Description = "Only one config can autoload", Callback = function(v)
+        local name = selected()
+        if not name then return end
+        if v then
+            Library:SetAutoloadConfig(name)
+        elseif Library:GetAutoloadConfigName() == name then
+            Library:ClearAutoloadConfig()
+        end
+        refresh(name)
     end})
-    cfg:CreateButton({Name = "Delete config", Confirm = "Click again to delete", Icon = Library.Icons.Close, Callback = function()
-        local name = list:Get()
+    deleteBtn = saved:CreateButton({Name = "Delete", Confirm = "Click again to delete", Icon = Library.Icons.Close, Callback = function()
+        local name = selected()
         if not name then return end
         Library:DeleteConfig(name)
-        refreshList()
-        refreshStatus()
+        Library:Notify({Title = "Config deleted", Content = name, Duration = 3})
+        refresh()
     end})
-    status = cfg:CreateLabel("")
-    refreshStatus()
+    actionControls = {loadBtn, overwriteBtn, autoToggle, deleteBtn}
 
-    -- System -------------------------------------------------------------------------------
-    local sys = tab:CreateSection({Name = "System", Side = "Right", Icon = Library.Icons.Dashboard})
-    sys:CreateParagraph({
-        Title = "RenLib " .. Library.Version .. "  " .. Library.Codename,
-        Content = "Executor: " .. Library:GetExecutor() .. "\nDevice: " .. (Library.TouchOnly and "Touch" or "Desktop") .. "  ·  Scale " ..
-            math.floor(Library.Scale * 100 + 0.5) .. "%\nPlace: " .. tostring(game.PlaceId),
-    })
-    sys:CreateButton({Name = "Unload interface", Description = "Releases every connection, keybind and object", Confirm = "Click again to unload",
+    local nameInput = create:CreateInput({Name = "Name", Placeholder = "e.g. legit, rage, farming"})
+    create:CreateButton({Name = "Save as new config", Description = "Stores every option that has a flag", Primary = true, Icon = Library.Icons.Check,
+        Callback = function()
+            local name = CleanName(nameInput.Box.Text)
+            if not name then
+                return Library:Notify({Title = "Name needed", Content = "Letters, numbers, spaces, - and _ only.", Type = "Warning", Duration = 3})
+            end
+            local ok, err = Library:SaveConfig(name)
+            Library:Notify({Title = ok and "Config saved" or "Save failed", Content = ok and name or tostring(err), Type = ok and "Success" or "Error", Duration = 3})
+            if ok then nameInput:Set("", true) end
+            refresh(name)
+        end})
+    create:CreateParagraph({Title = "How configs work", Content = "Save your current options under a name, then pick it on the left to load it later, "
+        .. "overwrite it, or have it load automatically every time.\nStored in " .. (Storage.Persistent and ("workspace/" .. ConfigDir()) or "memory (this session only)") .. "."})
+    refresh()
+
+    ---------------------------------------------------------------------------------------------
+    -- ABOUT
+    ---------------------------------------------------------------------------------------------
+    local about = section("About", {Name = "RenLib " .. Library.Version, Side = "Left", Icon = Library.Icons.Dashboard})
+    about:CreateStats({Columns = 2, Items = {
+        {Name = "Version", Value = Library.Version, Detail = Library.Codename},
+        {Name = "Device", Value = Library.TouchOnly and "Touch" or "Desktop", Detail = "Scale " .. math.floor(Library.Scale * 100 + 0.5) .. "%"},
+        {Name = "Executor", Value = Library:GetExecutor(), Detail = Storage.Persistent and "File storage" or "Memory storage"},
+        {Name = "Place", Value = tostring(game.PlaceId), Detail = "Current experience"},
+    }})
+    local system = section("About", {Name = "System", Side = "Right", Icon = Library.Icons.Layers})
+    system:CreateButton({Name = "Reload RenCore", Description = "Unload this hub and reopen the RenCore selector", Primary = true, Icon = Library.Icons.Restore,
+        Callback = function()
+            win:Dialog({Title = "Reload RenCore?", Content = "This interface unloads, then the official RenCore selector starts again.",
+                Actions = {{Name = "Cancel"}, {Name = "Reload", Primary = true, Callback = function() Library:RelaunchRenCore(win.Options.BeforeRelaunch) end}}})
+        end})
+    system:CreateButton({Name = "Copy diagnostics", Description = "Version, executor and device, for bug reports", Callback = function()
+        local text = table.concat({
+            "RenLib " .. Library.Version .. " " .. Library.Codename,
+            "Executor: " .. Library:GetExecutor(),
+            "Device: " .. (Library.TouchOnly and "Touch" or "Desktop") .. ", scale " .. math.floor(Library.Scale * 100 + 0.5) .. "%",
+            "Theme: " .. tostring(Library.ThemeName) .. ", transparency " .. math.floor(Library.Transparency * 100 + 0.5) .. "%",
+            "Storage: " .. (Storage.Persistent and "files" or "memory"),
+            "Place: " .. tostring(game.PlaceId) .. ", job " .. tostring(game.JobId),
+        }, "\n")
+        local ok = Library:SetClipboard(text)
+        Library:Notify({Title = ok and "Diagnostics copied" or "Clipboard unavailable", Content = ok and "Paste it in your bug report." or text, Type = ok and "Success" or "Warning"})
+    end})
+    system:CreateButton({Name = "Unload interface", Description = "Removes the hub and releases every keybind and connection", Confirm = "Click again to unload",
         Icon = Library.Icons.Close, Callback = function() Library:Unload() end})
+
+    selectPage("Appearance", true)
 end
 
 --// RAYFIELD COMPATIBILITY ------------------------------------------------------------------------------------------
