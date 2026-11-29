@@ -230,3 +230,8 @@ Running the loadstring again unloads the previous session first, so re-executing
 | `Assets/Brand/` | RenCore logo and thumbnail |
 | `RenLibLegacy.lua`, `RenLibTesting.lua` | Older builds kept for reference |
 | `docs/`, `tests/` | Notes and test scripts |
+
+## OpenSource-futur
+
+WE are currently planning on making RenCore OpenSource , including its scripts and a brand new unified naming convention for our scripts ( UNC-S ) that we have made to help YOU create scripts with our UI library.
+We just need to sort some things out before opensroucing everything !
