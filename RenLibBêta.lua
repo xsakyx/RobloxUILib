@@ -88,7 +88,7 @@ local IdentifyExecutor = capture(identifyexecutor, getexecutorname)
 
 --// LIBRARY ROOT --------------------------------------------------------------
 local Library = {
-    Version = "9.2.0",
+    Version = "9.2.1",
     Codename = "Seraph",
     Name = "RenLib",
     Flags = {},
@@ -1291,6 +1291,44 @@ function Keybinds:CancelListen()
     self.Listening = nil
     if cb then pcall(cb, nil) end
 end
+
+-- Shortcut without a visible control (the script reads the key itself). It shows up in the
+-- Keybind Manager, can be rebound there and is saved in configs under its Flag.
+--   local bind = Library:RegisterKeybind({Name, Flag, Default = "F", Mode = "Press", OnPress, OnState, OnChanged})
+--   bind:Get() / bind:GetKey() -> "F"   bind:Set("G")
+function Library:RegisterKeybind(options)
+    options = options or {}
+    local flag = tostring(options.Flag or options.Name or "Shortcut")
+    local existing = Keybinds:Find(flag)
+    if existing then Keybinds:Unregister(existing) end
+    local bind = Keybinds:Register({
+        Id = flag, Name = tostring(options.Name or flag), Default = options.Default, Mode = options.Mode or "Press",
+        OnPress = options.OnPress, OnState = options.OnState,
+        OnKeyChanged = function(key)
+            Library.Flags[flag] = key
+            if type(options.OnChanged) == "function" then SafeCall(options.OnChanged, key) end
+        end,
+    })
+    Library.Flags[flag] = bind.Key
+    local controller = {Type = "RegisteredKeybind", Name = bind.Name, Flag = flag, Bind = bind}
+    function controller:Get() return bind.Key end
+    function controller:GetKey() return bind.Key end
+    function controller:Set(key) Keybinds:SetKey(bind, key, false) return self end
+    controller._serialize = function() return {Key = bind.Key, Mode = bind.Mode} end
+    controller._deserialize = function(_, v)
+        if type(v) == "table" then
+            if v.Mode then Keybinds:SetMode(bind, v.Mode) end
+            Keybinds:SetKey(bind, v.Key, false)
+        elseif type(v) == "string" then
+            Keybinds:SetKey(bind, v, false)
+        end
+    end
+    Library:RegisterOption(flag, controller)
+    return controller
+end
+
+-- True while the player is choosing a new key (scripts ignore their own shortcuts meanwhile).
+function Library:IsCapturingKeybind() return Keybinds.Listening ~= nil end
 
 Connect(UserInputService.InputBegan, function(input, gameProcessed)
     if Library.Unloaded then return end
